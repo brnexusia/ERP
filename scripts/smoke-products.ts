@@ -165,10 +165,39 @@ async function main() {
 
     const stockUpdate = await requestJson(`/api/products/${productId}/stock`, cookie, {
       method: "PATCH",
-      body: { quantity: "12" },
+      body: { quantity: "12", reason: "Conferência física durante homologação" },
     });
     assert.equal(stockUpdate.status, 200);
     assert.equal((await stockUpdate.json()).inventory.lowStock, false);
+
+    const stockHistoryResponse = await requestJson(`/api/products/${productId}/stock/history`, cookie);
+    assert.equal(stockHistoryResponse.status, 200, "Histórico manual de estoque deve estar acessível.");
+    const stockHistory = (await stockHistoryResponse.json()).history;
+    assert.equal(stockHistory.length, 1);
+    assert.equal(stockHistory[0].before.quantity, "5.000");
+    assert.equal(stockHistory[0].after.quantity, "12.000");
+    assert.equal(stockHistory[0].delta, "7.000");
+    assert.equal(stockHistory[0].reason, "Conferência física durante homologação");
+    assert.equal(stockHistory[0].actorName, user.name);
+    assert.equal(stockHistory[0].before.minimum, "6.000");
+    assert.equal(stockHistory[0].after.maximum, "20.000");
+    assert.equal(stockHistory[0].email, undefined, "Histórico não deve serializar credenciais do operador.");
+
+    const invalidStock = await requestJson(`/api/products/${productId}/stock`, cookie, {
+      method: "PATCH", body: { minimum: "30", maximum: "10" },
+    });
+    assert.equal(invalidStock.status, 422, "Limites inconsistentes devem ser rejeitados.");
+    assert.equal((await (await requestJson(`/api/products/${productId}/stock/history`, cookie)).json()).history.length, 1,
+      "Tentativa inválida não gera movimento de auditoria.");
+
+    const sellerHistoryResponse = await requestJson(`/api/products/${productId}/stock/history`, sellerCookie);
+    assert.equal(sellerHistoryResponse.status, 200, "Leitor de estoque pode consultar histórico sem permissão financeira.");
+    const sellerHistory = (await sellerHistoryResponse.json()).history;
+    assert.equal(sellerHistory[0].after.quantity, "12.000");
+    const sellerCannotEdit = await requestJson(`/api/products/${productId}/stock`, sellerCookie, {
+      method: "PATCH", body: { quantity: "30" },
+    });
+    assert.equal(sellerCannotEdit.status, 403, "Vendedora não pode alterar estoque manual.");
 
     const catalogShareResponse = await requestJson("/api/catalog-share", cookie, { method: "POST" });
     assert.equal(catalogShareResponse.status, 200);
@@ -200,6 +229,8 @@ async function main() {
 
     const crossTenantProduct = await requestJson(`/api/products/${productId}`, cookie);
     assert.equal(crossTenantProduct.status, 404, "Produto de outra empresa deveria retornar 404.");
+    const crossTenantStockHistory = await requestJson(`/api/products/${productId}/stock/history`, cookie);
+    assert.equal(crossTenantStockHistory.status, 404, "Histórico de estoque de outra empresa não pode ser consultado.");
     const crossTenantLowStock = await requestJson("/api/inventory/low-stock", cookie);
     assert.equal(crossTenantLowStock.status, 200);
     assert.equal((await crossTenantLowStock.json()).products.some(
@@ -212,6 +243,7 @@ async function main() {
     console.log("✓ estoque mínimo/máximo e indicador de estoque baixo validados");
     console.log("✓ preços de custo protegidos no endpoint de estoque baixo para vendedoras");
     console.log("✓ catálogo automático público sem preço de custo validado");
+    console.log("✓ histórico de ajuste de estoque: antes/depois, delta, responsável, motivo, RBAC e tenant");
     console.log("✓ isolamento multiempresa de produto validado");
   } finally {
     await db.session.deleteMany({ where: { userId: user.id } });

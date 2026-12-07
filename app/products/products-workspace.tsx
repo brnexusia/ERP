@@ -3,6 +3,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import styles from "./products.module.css";
+import { StockHistory } from "./stock-history";
 
 type Category = {
   id: string;
@@ -82,6 +83,8 @@ export function ProductsWorkspace({ canWrite, initialProductId }: { canWrite: bo
   const [mode, setMode] = useState<"create" | "edit" | null>(null);
   const [form, setForm] = useState<Form>(blank);
   const [stockForm, setStockForm] = useState({ quantity: "", minimum: "", maximum: "" });
+  const [stockReason, setStockReason] = useState("");
+  const [stockHistoryRevision, setStockHistoryRevision] = useState(0);
   const [categoryName, setCategoryName] = useState("");
   const [parentCategoryId, setParentCategoryId] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
@@ -188,9 +191,11 @@ export function ProductsWorkspace({ canWrite, initialProductId }: { canWrite: bo
     setBusy(true); setError(null); setNotice(null);
     try {
       await api(`/api/products/${selected.id}/stock`, {
-        method: "PATCH", body: JSON.stringify(stockForm),
+        method: "PATCH", body: JSON.stringify({ ...stockForm, ...(stockReason.trim() ? { reason: stockReason.trim() } : {}) }),
       });
       await reload();
+      setStockReason("");
+      setStockHistoryRevision((current) => current + 1);
       setNotice("Estoque atualizado manualmente. A venda não gera baixa automática enquanto a regra estiver indefinida.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Erro ao atualizar estoque."); }
     finally { setBusy(false); }
@@ -385,6 +390,10 @@ export function ProductsWorkspace({ canWrite, initialProductId }: { canWrite: bo
                 <input required inputMode="decimal" value={stockForm[key]}
                   onChange={(event) => setStockForm((value) => ({ ...value, [key]: event.target.value }))} /></label>
             ))}
+            <label className={styles.wide}>Motivo do ajuste (opcional)
+              <input maxLength={500} value={stockReason} onChange={(event) => setStockReason(event.target.value)}
+                placeholder="Ex.: contagem física, acerto de inventário" />
+            </label>
             <button type="submit" className="secondary-button" disabled={busy}>Salvar estoque</button>
           </form>
           <div className={styles.divider} />
@@ -395,6 +404,8 @@ export function ProductsWorkspace({ canWrite, initialProductId }: { canWrite: bo
             <button type="submit" className="secondary-button" disabled={!photo || busy}>Enviar imagem</button>
           </form>
         </>}
+        <div className={styles.divider} />
+        <StockHistory productId={selected.id} revision={stockHistoryRevision} />
       </section>}
     </div>
   );

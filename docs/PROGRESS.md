@@ -179,3 +179,9 @@ Metas não estão mais nessa lista: a empresa escolhe por meta uma métrica supo
 ## Liberação operacional controlada — 09/11/2026
 
 A liberação visível é restrita aos Módulos 1 e 2. Módulos 3 (Produtos/Estoque) e 4 (Financeiro/Integrações/Promoções) permanecem construídos parcialmente, porém bloqueados no menu, páginas e APIs por padrão. Dependências estritamente necessárias ao orçamento, à cobrança comercial e ao status VaxChat/VaxLab do Módulo 1 foram preservadas, sem liberar gestão dos módulos 3/4. As flags do servidor `ERP_ENABLE_MODULE_3` e `ERP_ENABLE_MODULE_4` são `false` por padrão. Detalhes, exceções e testes: `docs/MODULE_RELEASE_GATES.md`. Esta alteração **não** equivale a homologação final, publicação no EasyPanel ou remoção dos dados existentes.
+
+## Incremento técnico — 07/12/2026: histórico de ajustes de estoque
+
+O Módulo 3 inclui trilha operacional consultável dos últimos 50 ajustes **manuais** de estoque por produto, com valor anterior, posterior, diferença, usuário, data e motivo opcional. O registro de auditoria e a atualização física permanecem na mesma transação serializável com repetição em caso de conflito de concorrência. Histórico legado, quando não havia valor anterior persistido, aparece sem inventar o dado. API e painel exigem `inventory:read`, a escrita segue `inventory:write`, e o bloqueio de liberação de Módulo 3 permanece ativo por padrão. Não foi adotada regra de baixa automática de vendas, reserva ou compensação.
+
+O smoke de produtos cobre valores, acesso somente leitura, erro de limites e tentativa cross-tenant. É um avanço técnico, **não** a conclusão total dos Módulos 3/4 nem uma autorização para expor o Módulo 3 em produção.

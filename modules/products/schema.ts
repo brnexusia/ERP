@@ -69,8 +69,9 @@ export const stockUpdateSchema = z
     quantity: quantity.optional(),
     minimum: quantity.optional(),
     maximum: quantity.optional(),
+    reason: z.string().trim().min(3).max(500).optional(),
   })
-  .refine((value) => Object.keys(value).length > 0, "Informe ao menos um campo de estoque.");
+  .refine((value) => Object.keys(value).some((key) => key !== "reason"), "Informe ao menos um campo de estoque.");
 
 export type ProductCategoryCreateInput = z.infer<typeof productCategoryCreateSchema>;
 export type ProductCreateInput = z.infer<typeof productCreateSchema>;
