@@ -33,3 +33,9 @@
 .share a { font-weight: 700; color: var(--erp-gold-strong); }
 @media (max-width: 800px) { .form, .details { grid-template-columns: repeat(2,minmax(0,1fr)); } .categoryForm,.stockForm { grid-template-columns: 1fr 1fr; } .categoryForm button,.stockForm button { justify-self: start; } }
 @media (max-width: 520px) { .form, .details, .categoryForm, .stockForm { grid-template-columns: 1fr; } .actions { justify-content: stretch; } .actions button { flex: 1; } }
+
+.historyOverflow { max-width: 100%; overflow-x: auto; }
+.historyTable { width: 100%; min-width: 550px; border-collapse: collapse; font-size: 10px; }
+.historyTable th, .historyTable td { border-bottom: 1px solid var(--erp-line); padding: 9px 7px; text-align: left; vertical-align: top; }
+.historyTable th { color: var(--erp-muted); font-weight: 800; }
+.historyTable td { overflow-wrap: anywhere; }

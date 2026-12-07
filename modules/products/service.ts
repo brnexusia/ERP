@@ -309,6 +309,19 @@ export async function updateProduct(
   }
 }
 
+async function runStockSerializable<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await db.$transaction(work, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034") throw error;
+    }
+  }
+  throw new ProductConflictError("O estoque foi alterado ao mesmo tempo por outra operação. Tente novamente.");
+}
+
 export async function updateProductStock(
   context: ProductAccessContext,
   productId: string,
@@ -316,7 +329,7 @@ export async function updateProductStock(
 ) {
   assertPermission(context.role, "inventory:write");
 
-  return db.$transaction(async (tx) => {
+  return runStockSerializable(async (tx) => {
     const product = await tx.product.findFirst({
       where: { id: productId, organizationId: context.organizationId },
       include: { stock: true },
@@ -345,6 +358,20 @@ export async function updateProductStock(
         entityId: stock.id,
         metadata: {
           productId,
+          kind: "MANUAL",
+          before: {
+            quantity: product.stock.quantity.toFixed(3),
+            minimum: product.stock.minimum.toFixed(3),
+            maximum: product.stock.maximum.toFixed(3),
+          },
+          after: {
+            quantity: stock.quantity.toFixed(3),
+            minimum: stock.minimum.toFixed(3),
+            maximum: stock.maximum.toFixed(3),
+          },
+          delta: stock.quantity.sub(product.stock.quantity).toFixed(3),
+          reason: input.reason ?? null,
+          // Legacy fields retained for readers of existing audit records.
           quantity: stock.quantity.toFixed(3),
           minimum: stock.minimum.toFixed(3),
           maximum: stock.maximum.toFixed(3),
@@ -356,6 +383,56 @@ export async function updateProductStock(
     return {
       stock,
       lowStock: stock.quantity.lte(stock.minimum),
+    };
+  });
+}
+
+type StockValues = { quantity: string | null; minimum: string | null; maximum: string | null };
+function stockFields(value: Prisma.JsonValue | undefined): StockValues | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const item = value as Prisma.JsonObject;
+  return {
+    quantity: typeof item.quantity === "string" ? item.quantity : null,
+    minimum: typeof item.minimum === "string" ? item.minimum : null,
+    maximum: typeof item.maximum === "string" ? item.maximum : null,
+  };
+}
+
+/**
+ * Read-only manual inventory history, never infers automatic sales decrements.
+ * Older audit entries have an after snapshot but no reliable before value.
+ */
+export async function listProductStockHistory(context: ProductAccessContext, productId: string) {
+  assertPermission(context.role, "inventory:read");
+  const stock = await db.productStock.findFirst({
+    where: { organizationId: context.organizationId, productId },
+    select: { id: true },
+  });
+  if (!stock) throw new ProductNotFoundError();
+
+  const entries = await db.auditLog.findMany({
+    where: {
+      organizationId: context.organizationId,
+      entityType: "ProductStock",
+      entityId: stock.id,
+      action: "PRODUCT_STOCK_UPDATE",
+    },
+    include: { user: { select: { name: true } } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 50,
+  });
+
+  return entries.map((entry) => {
+    const metadata = entry.metadata && typeof entry.metadata === "object" &&
+      !Array.isArray(entry.metadata) ? entry.metadata as Prisma.JsonObject : {};
+    return {
+      id: entry.id,
+      createdAt: entry.createdAt,
+      actorName: entry.user?.name ?? "Usuário não disponível",
+      before: stockFields(metadata.before),
+      after: stockFields(metadata.after) ?? stockFields(metadata),
+      delta: typeof metadata.delta === "string" ? metadata.delta : null,
+      reason: typeof metadata.reason === "string" ? metadata.reason : null,
     };
   });
 }
