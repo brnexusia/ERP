@@ -204,6 +204,29 @@ jobs:
           pnpm test:smoke-client-financial-rbac
           pnpm test:browser
 
+      - name: Verify published release gate in real HTTP server (modules 1-2 only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ERP_ENABLE_MODULE_3=false ERP_ENABLE_MODULE_4=false APP_URL=http://127.0.0.1:3100 PORT=3100 pnpm start > /tmp/erp-release-mode.log 2>&1 &
+          APP_PID=$!
+          trap 'kill "$APP_PID" 2>/dev/null || true' EXIT
+
+          READY=0
+          for i in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:3100/api/health >/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$READY" -ne 1 ]; then
+            cat /tmp/erp-release-mode.log
+            exit 1
+          fi
+
+          ERP_ENABLE_MODULE_3=false ERP_ENABLE_MODULE_4=false APP_URL=http://127.0.0.1:3100 pnpm test:release-mode
+
       - name: Attach browser screenshots and trace evidence
         if: always()
         uses: actions/upload-artifact@v4

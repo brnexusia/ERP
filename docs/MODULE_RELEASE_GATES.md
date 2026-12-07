@@ -21,3 +21,9 @@ Para homologar os módulos avançados em ambiente isolado, configure explicitame
 A guarda `lib/module-release.ts` é aplicada via `middleware.ts` a páginas e APIs. Permissões RBAC e tenant seguem obrigatórias após a liberação. O script `pnpm test:module-release` testa bloqueio, acessos necessários e opt-in. O CI usa flags `true` somente no tenant isolado para preservar a regressão das funcionalidades 3/4 que continuam sendo desenvolvidas, enquanto o teste da guarda verifica explicitamente o estado padrão bloqueado.
 
 **Status de negócio inalterado:** liberação de acesso não equivale a homologação de Stitch, integração real ou publicação no EasyPanel.
+
+## Regressão da versão com bloqueios ativos
+
+Além do teste isolado de função (`pnpm test:module-release`), a CI inicia a aplicação compilada em **outro processo HTTP real** com `ERP_ENABLE_MODULE_3=false`, `ERP_ENABLE_MODULE_4=false` e `PORT=3100`. Em seguida roda `pnpm test:release-mode`, verificando login, telas dos módulos 1/2, dados reduzidos para orçamento, integração Vax só em leitura, rotas 3/4 bloqueadas até mesmo por URL direta, Dashboard e Central de Alertas sem áreas fechadas. Este teste detecta também configurações equivocadas que surgiriam de diferenças entre tempo de build e tempo de execução.
+
+A CI continua executando os testes completos dos módulos 3/4 em ambiente isolado com flags explicitamente verdadeiras. Nenhuma dessas flags muda a configuração efetiva da VPS; o release gate padrão permanece fechado.
