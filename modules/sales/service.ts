@@ -1,6 +1,7 @@
 import { reserveClientCredit, releaseClientCredit, redeemClientVale, refundClientVale } from "@/modules/sales/payment-ledger";
 import { reverseClosedCommissions } from "@/modules/sales/commission-reversal";
 import { moveSaleStock } from "@/modules/sales/stock-ledger";
+import { applyPercentagePromotions } from "@/modules/promotions/pricing";
 import { PaymentStatus, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { assertPermission, PermissionDeniedError } from "@/lib/auth/permissions";
@@ -151,12 +152,12 @@ async function buildItems(
   }
 
   const byId = new Map(products.map((product) => [product.id, product]));
-  let totalAmount = new Prisma.Decimal(0);
+  let grossAmount = new Prisma.Decimal(0);
   const rows = productIds.map((productId) => {
     const product = byId.get(productId)!;
     const quantity = quantities.get(productId)!;
     const lineTotal = product.salePrice.mul(quantity).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-    totalAmount = totalAmount.add(lineTotal);
+    grossAmount = grossAmount.add(lineTotal);
     return {
       organizationId,
       productId: product.id,
@@ -168,7 +169,27 @@ async function buildItems(
     };
   });
 
-  return { rows, totalAmount: totalAmount.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP) };
+  const now = new Date();
+  const promotions = await tx.promotionDraft.findMany({
+    where: {
+      organizationId, active: true, kind: { in: ["PRODUCT", "CATEGORY"] },
+      startsAt: { lte: now }, endsAt: { gte: now },
+      OR: [
+        { productId: { in: productIds } },
+        { categoryId: { in: products.map((product) => product.categoryId) } },
+      ],
+    },
+  });
+  const applied = applyPercentagePromotions(rows.map((row) => ({
+    productId: row.productId,
+    categoryId: byId.get(row.productId)!.categoryId,
+    lineTotal: row.lineTotal,
+  })), promotions, now);
+  return {
+    rows, totalAmount: grossAmount.sub(applied.discountAmount),
+    promotionDiscountAmount: applied.discountAmount,
+    promotionDetails: applied.details,
+  };
 }
 
 export async function listSellers(context: ClientAccessContext) {
@@ -249,7 +270,8 @@ export async function createQuote(context: ClientAccessContext, input: SaleCreat
       throw new SaleRuleError("Defina a vendedora responsável antes de criar o orçamento.");
     }
     await getSellerMembership(tx, context.organizationId, sellerMembershipId);
-    const { rows, totalAmount } = await buildItems(tx, context.organizationId, input.items);
+    const { rows, totalAmount, promotionDiscountAmount, promotionDetails } =
+      await buildItems(tx, context.organizationId, input.items);
     const representative = await resolveRepresentative(tx, context,
       input.representativeId === undefined ? client.representativeId : input.representativeId,
       input.representativeRate,
@@ -263,7 +285,7 @@ export async function createQuote(context: ClientAccessContext, input: SaleCreat
         representativeId: representative.representativeId,
         representativeRate: representative.representativeRate,
         channel: input.channel,
-        totalAmount,
+        totalAmount, promotionDiscountAmount, promotionDetails,
         items: { create: rows },
       },
       include: saleInclude(),
@@ -284,6 +306,7 @@ export async function createQuote(context: ClientAccessContext, input: SaleCreat
           negotiatedRateByUserId: input.representativeRate === undefined ? null : context.userId,
           channel: sale.channel,
           totalAmount: sale.totalAmount.toFixed(2),
+          promotionDiscountAmount: sale.promotionDiscountAmount.toFixed(2),
         },
       },
     });
@@ -328,10 +351,14 @@ export async function updateQuote(
       : null;
 
     let totalAmount = current.totalAmount;
+    let promotionDiscountAmount = current.promotionDiscountAmount;
+    let promotionDetails: Prisma.InputJsonValue | undefined;
     let itemUpdate: Prisma.SaleItemUpdateManyWithoutSaleNestedInput | undefined;
     if (input.items) {
       const built = await buildItems(tx, context.organizationId, input.items);
       totalAmount = built.totalAmount;
+      promotionDiscountAmount = built.promotionDiscountAmount;
+      promotionDetails = built.promotionDetails;
       itemUpdate = {
         deleteMany: {},
         create: built.rows,
@@ -345,7 +372,7 @@ export async function updateQuote(
         representativeId: representative ? representative.representativeId : undefined,
         representativeRate: representative ? representative.representativeRate : undefined,
         channel: input.channel,
-        totalAmount,
+        totalAmount, promotionDiscountAmount, promotionDetails,
         items: itemUpdate,
       },
       include: saleInclude(),
