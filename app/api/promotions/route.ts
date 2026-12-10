@@ -8,7 +8,7 @@ export async function GET() {
   const session = await getSessionContext();
   if (!session) return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   try {
-    return NextResponse.json({ drafts: await listPromotionDrafts(session), pricingEngine: "NOT_DEFINED" });
+    return NextResponse.json({ drafts: await listPromotionDrafts(session), pricingEngine: "PERCENT_PRODUCT_CATEGORY" });
   } catch (error) {
     const response = promotionErrorResponse(error);
     if (response) return response;
