@@ -1,4 +1,5 @@
 import { reserveClientCredit, releaseClientCredit, redeemClientVale } from "@/modules/sales/payment-ledger";
+import { moveSaleStock } from "@/modules/sales/stock-ledger";
 import { PaymentStatus, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { assertPermission, PermissionDeniedError } from "@/lib/auth/permissions";
@@ -392,6 +393,8 @@ export async function confirmOrder(context: ClientAccessContext, saleId: string)
     }
 
     const seller = await getSellerMembership(tx, context.organizationId, sale.sellerMembershipId);
+    // The quote never touches stock. Confirmation deducts physical quantity atomically.
+    await moveSaleStock(tx, context, sale.id, sale.items, "DEBIT");
     const updated = await tx.sale.update({
       where: { id: sale.id },
       data: {

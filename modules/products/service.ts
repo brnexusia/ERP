@@ -353,7 +353,7 @@ export async function updateProductStock(
       data: {
         organizationId: context.organizationId,
         userId: context.userId,
-        action: "PRODUCT_STOCK_UPDATE",
+        action: { in: ["PRODUCT_STOCK_UPDATE", "SALE_STOCK_DEBIT", "SALE_STOCK_RESTORE"] },
         entityType: "ProductStock",
         entityId: stock.id,
         metadata: {
@@ -429,6 +429,8 @@ export async function listProductStockHistory(context: ProductAccessContext, pro
       id: entry.id,
       createdAt: entry.createdAt,
       actorName: entry.user?.name ?? "Usuário não disponível",
+      kind: typeof metadata.kind === "string" ? metadata.kind : "MANUAL",
+      saleId: typeof metadata.saleId === "string" ? metadata.saleId : null,
       before: stockFields(metadata.before),
       after: stockFields(metadata.after) ?? stockFields(metadata),
       delta: typeof metadata.delta === "string" ? metadata.delta : null,

@@ -76,6 +76,9 @@ jobs:
       - name: Verify CNPJ and CEP fallback without external network
         run: pnpm test:registration-lookup
 
+      - name: Verify stock debit and restore logic
+        run: pnpm test:sale-stock-unit
+
       - name: Typecheck
         run: pnpm typecheck
 

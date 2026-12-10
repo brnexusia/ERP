@@ -92,6 +92,7 @@ enum SaleStage {
   QUOTE
   ORDER
   PAID
+  CANCELED
 }
 
 enum SalesChannel {
@@ -112,6 +113,8 @@ enum PaymentMethod {
 enum PaymentStatus {
   PENDING
   PAID
+  CANCELED
+  REFUNDED
 }
 
 enum SupportKind {
@@ -663,6 +666,7 @@ model SalePayment {
   id             String        @id @default(cuid())
   organizationId String
   saleId         String
+  idempotencyKey String?
   method         PaymentMethod
   status         PaymentStatus @default(PENDING)
   amount         Decimal       @db.Decimal(14, 2)
@@ -680,6 +684,7 @@ model SalePayment {
   reconciliations BankReconciliation[]
   chequeReturn    SaleChequeReturn?
 
+  @@unique([organizationId, saleId, idempotencyKey], map: "sale_payment_idempotency_unique")
   @@index([organizationId, saleId, createdAt])
   @@index([organizationId, method, createdAt])
   @@index([organizationId, status, dueDate])
