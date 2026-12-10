@@ -8,7 +8,7 @@ const money = z
 const quantity = z
   .union([z.string(), z.number()])
   .transform((value) => (typeof value === "number" ? value.toString() : value.trim().replace(",", ".")))
-  .refine((value) => /^\d{1,12}(?:\.\d{1,3})?$/.test(value), "Quantidade inválida.");
+  .refine((value) => /^\d{1,11}(?:\.\d{1,3})?$/.test(value), "Quantidade inválida.");
 
 const technicalAttributeValue = z.union([z.string(), z.number(), z.boolean()]);
 

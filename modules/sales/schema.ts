@@ -4,7 +4,7 @@ import { z } from "zod";
 const quantity = z
   .union([z.string(), z.number()])
   .transform((value) => (typeof value === "number" ? value.toString() : value.trim().replace(",", ".")))
-  .refine((value) => /^\d{1,12}(?:\.\d{1,3})?$/.test(value) && Number(value) > 0, "Quantidade inválida.");
+  .refine((value) => /^\d{1,11}(?:\.\d{1,3})?$/.test(value) && Number(value) > 0, "Quantidade inválida.");
 
 const money = z
   .union([z.string(), z.number()])

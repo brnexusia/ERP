@@ -2,6 +2,7 @@ import { reserveClientCredit, releaseClientCredit, redeemClientVale, refundClien
 import { reverseClosedCommissions } from "@/modules/sales/commission-reversal";
 import { moveSaleStock } from "@/modules/sales/stock-ledger";
 import { applyPercentagePromotions } from "@/modules/promotions/pricing";
+import { getSaleAmountLimitError, MAX_SALE_AMOUNT } from "@/modules/sales/amount-bounds";
 import { PaymentStatus, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { assertPermission, PermissionDeniedError } from "@/lib/auth/permissions";
@@ -156,8 +157,13 @@ async function buildItems(
   const rows = productIds.map((productId) => {
     const product = byId.get(productId)!;
     const quantity = quantities.get(productId)!;
+    const validation = getSaleAmountLimitError(product.name, quantity, product.salePrice);
+    if (validation) throw new SaleRuleError(validation);
     const lineTotal = product.salePrice.mul(quantity).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
     grossAmount = grossAmount.add(lineTotal);
+    if (grossAmount.gt(MAX_SALE_AMOUNT)) {
+      throw new SaleRuleError("Total bruto do orçamento excede o limite monetário do banco (R$ 999.999.999.999,99). Reduza a quantidade ou o preço.");
+    }
     return {
       organizationId,
       productId: product.id,
