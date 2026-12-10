@@ -79,6 +79,14 @@ async function main() {
     assert.equal(clientsRead.status, 200);
     assert.ok(!JSON.stringify(await clientsRead.json()).includes("passwordHash"), "Listagem de clientes não pode retornar hash de senha.");
     clientId = createClientBody.client.id;
+    const invalidRepresentative = await jsonRequest("/api/clients/" + clientId, cookie, {
+      method: "PATCH",
+      body: { representativeId: "c" + "z".repeat(24) },
+    });
+    assert.equal(invalidRepresentative.status, 422, "Representante desconhecido não pode causar HTTP 500.");
+    assert.equal((await invalidRepresentative.json()).field, "representativeId");
+    assert.equal((await db.client.findUniqueOrThrow({ where: { id: clientId } })).representativeId, null);
+
 
     const createSegment = await jsonRequest("/api/client-segments", cookie, {
       method: "POST",
