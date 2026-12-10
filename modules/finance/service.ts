@@ -1,5 +1,6 @@
 import { Prisma, type MembershipRole } from "@prisma/client";
 import { db } from "@/lib/db";
+import { listUnallocatedSaleBalances } from "@/modules/finance/unallocated";
 import { assertPermission } from "@/lib/auth/permissions";
 import type {
   AccountPayableCreateInput,
@@ -76,11 +77,32 @@ export async function listAccountsReceivable(context: FinanceAccessContext) {
     orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "asc" }],
   });
 
-  return payments.map((payment) => ({
-    ...payment,
-    overdue: payment.status === "PENDING" && Boolean(payment.dueDate && payment.dueDate < now),
-    reconciledAmount: decimalSum(payment.reconciliations.map((item) => item.amount)),
-  }));
+  const unallocated = await listUnallocatedSaleBalances(context.organizationId);
+  return [
+    ...payments.map((payment) => ({
+      ...payment,
+      unallocated: false as const,
+      overdue: payment.status === "PENDING" && Boolean(payment.dueDate && payment.dueDate < now),
+      reconciledAmount: decimalSum(payment.reconciliations.map((item) => item.amount)),
+    })),
+    ...unallocated.map((row) => ({
+      id: `saldo-sem-parcela-${row.sale.id}`,
+      organizationId: context.organizationId,
+      saleId: row.sale.id,
+      amount: row.amount,
+      method: "UNALLOCATED" as const,
+      status: "PENDING" as const,
+      unallocated: true as const,
+      dueDate: null,
+      settledAt: null,
+      refundedAt: null,
+      chequeReturn: null,
+      reconciliations: [],
+      reconciledAmount: new Prisma.Decimal(0),
+      overdue: false,
+      sale: row.sale,
+    })),
+  ];
 }
 
 export async function listAccountsPayable(context: FinanceAccessContext) {
@@ -352,11 +374,11 @@ export async function getCashFlow(context: FinanceAccessContext, period: Finance
   const settledAt = nullableDateRange(period);
   const paidAt = nullableDateRange(period);
 
-  const [receipts, payments, returnedCheques, recoveries, manualReceipts] = await Promise.all([
+  const [receipts, payments, returnedCheques, recoveries, manualReceipts, refunds] = await Promise.all([
     db.salePayment.findMany({
       where: {
         organizationId: context.organizationId,
-        status: "PAID",
+        status: { in: ["PAID", "REFUNDED"] },
         method: { not: "VALE" },
         settledAt: settledAt ?? { not: null },
       },
@@ -408,11 +430,25 @@ export async function getCashFlow(context: FinanceAccessContext, period: Finance
       } } },
       orderBy: { receivedAt: "asc" },
     }),
+    db.salePayment.findMany({
+      where: {
+        organizationId: context.organizationId,
+        status: "REFUNDED",
+        method: { not: "VALE" },
+        refundedAt: (period.from || period.to) ? {
+          not: null,
+          ...(period.from ? { gte: period.from } : {}),
+          ...(period.to ? { lte: period.to } : {}),
+        } : { not: null },
+      },
+      include: { sale: { include: { client: { select: { name: true } } } } },
+    }),
   ]);
 
   const inflow = decimalSum([...receipts.map((item) => item.amount),
     ...recoveries.map((item) => item.amount), ...manualReceipts.map((item) => item.amount)]);
-  const outflow = decimalSum([...payments.map((item) => item.amount), ...returnedCheques.map((item) => item.payment.amount)]);
+  const outflow = decimalSum([...payments.map((item) => item.amount), ...returnedCheques.map((item) => item.payment.amount),
+    ...refunds.map((item) => item.amount)]);
   const entries = [
     ...receipts.map((item) => ({
       direction: "INFLOW" as const,
@@ -421,6 +457,14 @@ export async function getCashFlow(context: FinanceAccessContext, period: Finance
       occurredAt: item.settledAt,
       amount: item.amount,
       description: `Recebimento - ${item.sale.client.name}`,
+    })),
+    ...refunds.map((item) => ({
+      direction: "OUTFLOW" as const,
+      source: "SALE_REFUND" as const,
+      sourceId: item.id,
+      occurredAt: item.refundedAt,
+      amount: item.amount,
+      description: `Estorno administrativo de venda - ${item.sale.client.name}`,
     })),
     ...payments.map((item) => ({
       direction: "OUTFLOW" as const,
@@ -514,7 +558,7 @@ export async function getFinancialReport(context: FinanceAccessContext, period: 
     db.salePayment.aggregate({
       where: {
         organizationId: context.organizationId,
-        status: "PAID",
+        status: { in: ["PAID", "REFUNDED"] },
         method: { not: "VALE" },
         settledAt: settledAt ?? { not: null },
       },
@@ -562,7 +606,7 @@ export async function getFinancialReport(context: FinanceAccessContext, period: 
     }),
   ]);
 
-  const [manualDebts, manualReceiptsInPeriod] = await Promise.all([
+  const [manualDebts, manualReceiptsInPeriod, unallocatedBalances, refundedTotals] = await Promise.all([
     db.clientManualReceivable.findMany({
       where: { organizationId: context.organizationId },
       include: { receipts: { select: { amount: true } } },
@@ -576,6 +620,20 @@ export async function getFinancialReport(context: FinanceAccessContext, period: 
         } } : {}),
       },
       select: { amount: true },
+    }),
+    listUnallocatedSaleBalances(context.organizationId),
+    db.salePayment.aggregate({
+      where: {
+        organizationId: context.organizationId,
+        status: "REFUNDED", method: { not: "VALE" },
+        refundedAt: (period.from || period.to) ? {
+          not: null,
+          ...(period.from ? { gte: period.from } : {}),
+          ...(period.to ? { lte: period.to } : {}),
+        } : { not: null },
+      },
+      _count: { _all: true },
+      _sum: { amount: true },
     }),
   ]);
   const openManual = manualDebts.map((debt) => ({
@@ -620,15 +678,17 @@ export async function getFinancialReport(context: FinanceAccessContext, period: 
   const outstanding = decimalSum(openReturns);
   const reversedDuringPeriod = decimalSum(periodReturns.map((item) => item.payment.amount));
   const recoveredDuringPeriod = decimalSum(periodRecoveries.map((item) => item.amount));
+  const unallocatedAmount = decimalSum(unallocatedBalances.map((row) => row.amount));
+  const refundedAmount = refundedTotals._sum.amount ?? new Prisma.Decimal(0);
   const inflow = (realizedReceipts._sum.amount ?? new Prisma.Decimal(0))
     .add(recoveredDuringPeriod).add(manualInflow);
-  const outflow = (realizedPayments._sum.amount ?? new Prisma.Decimal(0)).add(reversedDuringPeriod);
+  const outflow = (realizedPayments._sum.amount ?? new Prisma.Decimal(0)).add(reversedDuringPeriod).add(refundedAmount);
 
   return {
     period,
     accountsReceivable: {
-      pendingCount: receivableOpen._count._all + openReturns.length + openManual.length,
-      pendingAmount: (receivableOpen._sum.amount ?? new Prisma.Decimal(0)).add(outstanding).add(manualOutstanding),
+      pendingCount: receivableOpen._count._all + openReturns.length + openManual.length + unallocatedBalances.length,
+      pendingAmount: (receivableOpen._sum.amount ?? new Prisma.Decimal(0)).add(outstanding).add(manualOutstanding).add(unallocatedAmount),
       overdueCount: receivableOverdue._count._all + openReturns.length + overdueManual.length,
       overdueAmount: (receivableOverdue._sum.amount ?? new Prisma.Decimal(0)).add(outstanding).add(manualOverdue),
     },
@@ -655,7 +715,7 @@ export async function getFinancialReport(context: FinanceAccessContext, period: 
     cashFlow: {
       receiptCount: realizedReceipts._count._all + periodRecoveries.length + manualReceiptsInPeriod.length,
       inflow,
-      paymentCount: realizedPayments._count._all + periodReturns.length,
+      paymentCount: realizedPayments._count._all + periodReturns.length + refundedTotals._count._all,
       outflow,
       net: inflow.minus(outflow),
     },
