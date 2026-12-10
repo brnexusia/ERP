@@ -542,7 +542,7 @@ async function main() {
 
     const unprivilegedCancel = await import("../modules/sales/service").then(({ cancelOrder }) =>
       cancelOrder({ organizationId: organization.id, userId: seller.id, role: "SELLER" },
-        secondSaleId!, "Cancelamento não autorizado")).then(() => false, () => true));
+        secondSaleId!, "Cancelamento não autorizado")).then(() => false, () => true);
     assert.equal(unprivilegedCancel, true, "Vendedora não pode cancelar pedido quitado.");
     const paidCancel = await requestJson(`/api/sales/${secondSaleId}/cancel`, cookie, {
       method: "POST", body: { reason: "Devolução integral do pedido quitado" },
