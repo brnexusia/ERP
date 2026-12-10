@@ -612,7 +612,7 @@ export function SalesWorkspace({
               <div className="panel-heading">
                 <div><p className="erp-kicker">Financeiro comercial</p><h2>Pagamentos</h2></div>
               </div>
-              <div className="sales-promotion-row">
+              <div className="sales-payment-summary">
                 <div><span>Valor total</span><strong>{currency(selected.totalAmount)}</strong></div>
                 <div><span>Quitado</span><strong>{currency(paidTotal(selected))}</strong></div>
                 <div><span>Restante a registrar</span><strong>{currency(remainingToRegister(selected))}</strong></div>
