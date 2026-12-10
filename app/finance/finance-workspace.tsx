@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { saoPauloDayISO } from "@/lib/dates/sao-paulo-day";
 import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
 import Link from "next/link";
 import styles from "./finance.module.css";
@@ -80,8 +81,8 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
 
   const load = useCallback(async (period: { from: string; to: string }) => {
     const params = new URLSearchParams();
-    if (period.from) params.set("from", iso(period.from));
-    if (period.to) params.set("to", iso(period.to));
+    if (period.from) params.set("from", saoPauloDayISO(period.from));
+    if (period.to) params.set("to", saoPauloDayISO(period.to, true));
     const query = params.toString();
     const [reportResult, cashResult, payableResult, receivableResult, bankResult] = await Promise.all([
       request<{ report: Report }>(`/api/finance/reports${query ? `?${query}` : ""}`),
@@ -207,8 +208,8 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
           if (from && to && new Date(from) > new Date(to)) { setError("Início deve ser anterior ou igual ao fim."); return; }
           setError(null); setSelectedPeriod({ from, to });
         }}>
-          <label>De<input type="datetime-local" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
-          <label>Até<input type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+          <label>De<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+          <label>Até<input type="date" min={from || undefined} value={to} onChange={(event) => setTo(event.target.value)} /></label>
           <button type="submit" className="secondary-button">Aplicar período</button>
           <button type="button" className="text-button" onClick={() => { setFrom(""); setTo(""); setSelectedPeriod({ from: "", to: "" }); }}>Todos os períodos</button>
         </form>

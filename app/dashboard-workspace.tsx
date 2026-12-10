@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { saoPauloDayISO } from "@/lib/dates/sao-paulo-day";
 
 type DecimalLike = string | number | null | undefined;
 
@@ -111,9 +112,7 @@ function initials(name?: string) {
     .toUpperCase();
 }
 
-function asISO(date: string, end = false) {
-  return new Date(date + (end ? "T23:59:59.999-03:00" : "T00:00:00.000-03:00")).toISOString();
-}
+const asISO = saoPauloDayISO;
 
 async function loadDashboard(start = "", end = "") {
   const params = new URLSearchParams();
