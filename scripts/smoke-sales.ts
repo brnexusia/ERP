@@ -139,6 +139,25 @@ async function main() {
     });
     assert.equal(productResponse.status, 201);
     productId = (await productResponse.json()).product.id;
+    // DECIMAL(14,2) accepts a very large unit price, but quantity × price
+    // must be rejected with a clear business error, never an HTTP 500.
+    await db.product.update({
+      where: { id: productId! },
+      data: { salePrice: "999999999999.99" },
+    });
+    const overflowQuote = await requestJson("/api/sales", cookie, {
+      method: "POST",
+      body: { clientId, channel: "WHATSAPP", items: [{ productId, quantity: "2" }] },
+    });
+    assert.equal(overflowQuote.status, 422, "Preço × quantidade acima da precisão deve retornar 422.");
+    assert.match((await overflowQuote.json()).error, /Produto Comercial Smoke.*quantidade.*preço.*limite/);
+    const invalidQuantity = await requestJson("/api/sales", cookie, {
+      method: "POST",
+      body: { clientId, channel: "WHATSAPP", items: [{ productId, quantity: "999999999999.001" }] },
+    });
+    assert.equal(invalidQuantity.status, 400, "Quantidade que não cabe no banco deve retornar 400.");
+    await db.product.update({ where: { id: productId! }, data: { salePrice: "29.90" } });
+
 
     const quoteResponse = await requestJson("/api/sales", cookie, {
       method: "POST",
