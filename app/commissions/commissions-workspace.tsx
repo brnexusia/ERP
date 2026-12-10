@@ -310,7 +310,7 @@ export function CommissionsWorkspace({
           <CommissionAdjustmentPanel
             key={correctionClosingId}
             closingId={correctionClosingId}
-            onChanged={load}
+            onChanged={async () => { await load(); }}
           />
         </section>
       )}

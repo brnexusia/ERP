@@ -85,7 +85,7 @@ async function main() {
     });
     assert.equal(invalidRepresentative.status, 422, "Representante desconhecido não pode causar HTTP 500.");
     assert.equal((await invalidRepresentative.json()).field, "representativeId");
-    assert.equal((await db.client.findUniqueOrThrow({ where: { id: clientId } })).representativeId, null);
+    assert.equal((await db.client.findUniqueOrThrow({ where: { id: clientId! } })).representativeId, null);
 
 
     const createSegment = await jsonRequest("/api/client-segments", cookie, {
