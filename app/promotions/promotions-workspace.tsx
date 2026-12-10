@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
 import styles from "./promotions.module.css";
 
 type Kind = "PRODUCT" | "CATEGORY" | "PROGRESSIVE_VALUE" | "PROGRESSIVE_QUANTITY";
@@ -117,8 +118,9 @@ export function PromotionsWorkspace() {
         });
       }
       setForm(initial()); setEditingId(null);
-      await load();
-      setNotice("Promoção salva. Novos orçamentos aplicam a regra somente dentro da vigência.");
+      const outcome = await persistAndReload(async () => undefined, load);
+      const message = "Promoção salva. Novos orçamentos aplicam a regra somente dentro da vigência.";
+      setNotice(outcome.refreshError ? message + " " + savedButStaleMessage : message);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar a promoção.");
     } finally { setBusy(false); }
@@ -136,9 +138,10 @@ export function PromotionsWorkspace() {
       await requestJson("/api/promotions/" + item.id, {
         method: "PATCH", body: JSON.stringify({ active: !item.active }),
       });
-      await load();
-      setNotice(item.active ? "Promoção desativada para novos orçamentos."
-        : "Promoção ativada. A aplicação respeita as datas cadastradas.");
+      const outcome = await persistAndReload(async () => undefined, load);
+      const message = item.active ? "Promoção desativada para novos orçamentos."
+        : "Promoção ativada. A aplicação respeita as datas cadastradas.";
+      setNotice(outcome.refreshError ? message + " " + savedButStaleMessage : message);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha ao alterar a promoção.");
     } finally { setBusy(false); }
@@ -151,9 +154,10 @@ export function PromotionsWorkspace() {
     setError(null); setNotice(null); setBusy(true);
     try {
       await requestJson("/api/promotions/" + item.id, { method: "DELETE" });
-      await load();
+      const outcome = await persistAndReload(async () => undefined, load);
       if (editingId === item.id) { setForm(initial()); setEditingId(null); }
-      setNotice("Regra excluída. Orçamentos existentes mantêm seus valores.");
+      const message = "Regra excluída. Orçamentos existentes mantêm seus valores.";
+      setNotice(outcome.refreshError ? message + " " + savedButStaleMessage : message);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha ao excluir a promoção.");
     } finally { setBusy(false); }

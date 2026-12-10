@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
 import Link from "next/link";
 import styles from "./products.module.css";
 import { InlineCategoryControls } from "./inline-category-controls";
@@ -183,7 +184,9 @@ export function ProductsWorkspace({ canWrite, initialProductId }: { canWrite: bo
         setNotice("Cadastro do produto atualizado.");
       }
       setMode(null);
-      await reload();
+      try { await reload(); } catch {
+        setNotice((notice) => (notice ?? "Produto salvo.") + " " + savedButStaleMessage);
+      }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível salvar o produto."); }
     finally { setBusy(false); }
   }
@@ -196,10 +199,13 @@ export function ProductsWorkspace({ canWrite, initialProductId }: { canWrite: bo
       await api(`/api/products/${selected.id}/stock`, {
         method: "PATCH", body: JSON.stringify({ ...stockForm, ...(stockReason.trim() ? { reason: stockReason.trim() } : {}) }),
       });
-      await reload();
+      const outcome = await persistAndReload(
+        async () => undefined, reload,
+      );
       setStockReason("");
       setStockHistoryRevision((current) => current + 1);
-      setNotice("Estoque atualizado manualmente. A venda não gera baixa automática enquanto a regra estiver indefinida.");
+      const message = "Estoque atualizado manualmente. Pedidos confirmados fazem baixa automática.";
+      setNotice(outcome.refreshError ? message + " " + savedButStaleMessage : message);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Erro ao atualizar estoque."); }
     finally { setBusy(false); }
   }
@@ -213,8 +219,8 @@ export function ProductsWorkspace({ canWrite, initialProductId }: { canWrite: bo
         method: "POST", body: JSON.stringify({ name: categoryName.trim(), parentId: parentCategoryId || null }),
       });
       setCategoryName(""); setParentCategoryId("");
-      await reload();
-      setNotice("Categoria criada.");
+      const outcome = await persistAndReload(async () => undefined, reload);
+      setNotice(outcome.refreshError ? "Categoria criada. " + savedButStaleMessage : "Categoria criada.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Erro ao criar categoria."); }
     finally { setBusy(false); }
   }
@@ -229,8 +235,8 @@ export function ProductsWorkspace({ canWrite, initialProductId }: { canWrite: bo
       if (variation.trim()) body.set("variation", variation.trim());
       await api(`/api/products/${selected.id}/photos`, { method: "POST", body });
       setPhoto(null); setVariation("");
-      await reload();
-      setNotice("Imagem adicionada ao produto.");
+      const outcome = await persistAndReload(async () => undefined, reload);
+      setNotice(outcome.refreshError ? "Imagem adicionada. " + savedButStaleMessage : "Imagem adicionada ao produto.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Erro ao enviar imagem."); }
     finally { setBusy(false); }
   }
