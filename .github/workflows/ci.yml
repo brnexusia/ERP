@@ -67,6 +67,9 @@ jobs:
       - name: Seed first tenant and administrator
         run: pnpm db:seed
 
+      - name: Verify idempotent seed preserves existing accounts
+        run: pnpm test:seed-idempotence
+
       - name: Verify tenant isolation and permissions
         run: pnpm test:foundation
 
