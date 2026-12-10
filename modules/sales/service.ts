@@ -447,8 +447,10 @@ export async function addSalePayment(
   context: ClientAccessContext,
   saleId: string,
   input: SalePaymentCreateInput,
+  source: "SALES" | "FINANCE" = "SALES",
 ) {
-  assertPermission(context.role, "sales:write");
+  if (source === "FINANCE") assertPermission(context.role, "finance:write");
+  else assertPermission(context.role, "sales:write");
 
   return runSerializable(async (tx) => {
     const sale = await tx.sale.findFirst({

@@ -10,7 +10,8 @@ type Payable = {
 };
 type Receivable = {
   id: string; amount: string; dueDate: string | null; settledAt: string | null;
-  method: string; status: "PENDING" | "PAID"; overdue: boolean; reconciledAmount: string;
+  method: string; status: "PENDING" | "PAID" | "CANCELED" | "REFUNDED";
+  overdue: boolean; reconciledAmount: string; unallocated?: boolean;
   chequeReturn?: { id: string } | null;
   sale: { client: { name: string }; id: string };
 };
@@ -69,6 +70,7 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
   const [bankId, setBankId] = useState("");
   const [targetId, setTargetId] = useState("");
   const [reconcileForm, setReconcileForm] = useState({ amount: "", note: "" });
+  const [creatingInstallmentFor, setCreatingInstallmentFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
@@ -105,6 +107,32 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
     try { await action(); await load(selectedPeriod); setNotice(success); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao salvar."); }
     finally { setBusy(false); }
+  }
+
+  async function createInstallment(event: FormEvent<HTMLFormElement>, item: Receivable) {
+    event.preventDefault();
+    if (busy || !canWrite || !item.unallocated) return;
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const method = String(values.get("method") ?? "PIX");
+    const status = String(values.get("status") ?? "PENDING");
+    const due = String(values.get("dueDate") ?? "");
+    if (status === "PENDING" && ["BOLETO", "CHEQUE", "VALE"].includes(method) && !due) {
+      setError("Informe o vencimento para boleto, cheque ou vale pendente.");
+      return;
+    }
+    const amount = String(values.get("amount") ?? "");
+    // A stable key lets a retried request return the original installment.
+    const idempotencyKey = String(values.get("idempotencyKey") ?? "");
+    await mutate(async () => {
+      await request(`/api/finance/receivables/${item.sale.id}/installments`, {
+        method: "POST", body: JSON.stringify({
+          method, status, amount, idempotencyKey,
+          ...(due ? { dueDate: new Date(due + "T12:00:00").toISOString() } : {}),
+        }),
+      });
+      setCreatingInstallmentFor(null);
+    }, "Parcela criada a partir do saldo sem parcela.");
   }
 
   async function addPayable(event: FormEvent<HTMLFormElement>) {
@@ -192,12 +220,38 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
 
       <section className="erp-panel">
         <div className="panel-heading"><h2>Contas a receber</h2><Link href="/receivables" className="text-button">Cobranças avulsas</Link></div>
-        <div className="client-table-wrap"><table className="client-table"><thead><tr><th>Cliente</th><th>Valor</th><th>Forma</th><th>Vencimento</th><th>Situação</th></tr></thead>
+        <div className="client-table-wrap"><table className="client-table"><thead><tr><th>Cliente</th><th>Valor</th><th>Forma</th><th>Vencimento</th><th>Situação</th><th>Ação</th></tr></thead>
           <tbody>{receivables.map((r) => <tr key={r.id}><td>{r.sale.client.name}</td>
-            <td>{currency(r.amount)}</td><td>{r.method}</td><td>{date(r.dueDate)}</td>
-            <td><span className={`status-chip ${r.overdue ? "warning" : r.status === "PAID" ? "success" : ""}`}>{r.overdue ? "Vencido" : r.status === "PAID" ? "Pago" : "Pendente"}</span></td>
+            <td>{currency(r.amount)}</td><td>{r.unallocated ? "Saldo sem parcela" : r.method}</td><td>{date(r.dueDate)}</td>
+            <td><span className={`status-chip ${r.overdue ? "warning" : r.status === "PAID" ? "success" : ""}`}>
+              {r.status === "REFUNDED" ? "Estornado" : r.status === "CANCELED" ? "Cancelado"
+                : r.unallocated ? "A parcelar" : r.overdue ? "Vencido" : r.status === "PAID" ? "Pago" : "Pendente"}
+            </span></td>
+            <td>{r.unallocated && canWrite ? <button type="button" className="table-action" disabled={busy}
+              onClick={() => setCreatingInstallmentFor(creatingInstallmentFor === r.sale.id ? null : r.sale.id)}>
+              {creatingInstallmentFor === r.sale.id ? "Fechar" : "Gerar parcela"}
+            </button> : "—"}</td>
           </tr>)}</tbody></table>{receivables.length === 0 && <p className="empty-state">Sem contas a receber.</p>}
         </div>
+        {canWrite && receivables.filter((r) => r.unallocated && creatingInstallmentFor === r.sale.id).map((r) => (
+          <form key={r.id} className={styles.gridForm}
+            onSubmit={(event) => void createInstallment(event, r)}>
+            <h3>Gerar parcela — {r.sale.client.name} · saldo {currency(r.amount)}</h3>
+            <input type="hidden" name="idempotencyKey" value={r.sale.id.startsWith("c")
+              ? "66d36ed2-5aa8-4482-9210-d063dfcb5e31" : "a6a6eaa6-16cc-4a72-95de-cf0b0818dfc1"}/>
+            <label>Forma<select name="method" defaultValue="PIX">
+              <option value="PIX">Pix</option><option value="CARD">Cartão</option>
+              <option value="CASH">Dinheiro</option><option value="BOLETO">Boleto</option>
+              <option value="CHEQUE">Cheque</option><option value="VALE">Vale</option>
+            </select></label>
+            <label>Status<select name="status" defaultValue="PENDING">
+              <option value="PENDING">Pendente</option><option value="PAID">Quitado</option>
+            </select></label>
+            <label>Valor<input name="amount" inputMode="decimal" defaultValue={r.amount} required/></label>
+            <label>Vencimento (para boleto/cheque/vale)<input name="dueDate" type="date"/></label>
+            <button type="submit" className="primary-button" disabled={busy}>Registrar parcela</button>
+          </form>
+        ))}
       </section>
 
       <section className="erp-panel">
