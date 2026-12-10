@@ -1,6 +1,8 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createLatestRequestGuard } from "@/lib/ui/latest-request";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
 
 type Client = {
   id: string;
@@ -206,6 +208,9 @@ export function ClientsWorkspace({ role, initialClientId }: { role: string; init
   const [alerts, setAlerts] = useState<InactivityAlert[]>([]);
   const [inactivityDays, setInactivityDays] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(initialClientId ?? null);
+  const selectedIdRef = useRef<string | null>(selectedId);
+  selectedIdRef.current = selectedId;
+  const detailGuard = useRef(createLatestRequestGuard());
   const [profile, setProfile] = useState<CentralProfile | null>(null);
   const [crm, setCrm] = useState<CrmEntry[]>([]);
   const [search, setSearch] = useState("");
@@ -240,27 +245,37 @@ export function ClientsWorkspace({ role, initialClientId }: { role: string; init
       setRepresentatives(repData.representatives);
       setAlerts(alertData.inactivity.alerts);
       setInactivityDays(settingData.settings?.inactivityDays ?? alertData.inactivity.inactivityDays);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha ao carregar clientes.");
+      return false;
     } finally {
       setLoading(false);
     }
   }, []);
 
   const loadDetail = useCallback(async (clientId: string) => {
+    const requestId = detailGuard.current.next();
     setDetailLoading(true);
     setError(null);
+    const isCurrent = () => detailGuard.current.isCurrent(requestId) &&
+      selectedIdRef.current === clientId;
     try {
       const [profileData, crmData] = await Promise.all([
         requestJson<{ profile: CentralProfile }>(`/api/clients/${clientId}/central-profile`),
         requestJson<{ entries: CrmEntry[] }>(`/api/clients/${clientId}/crm`),
       ]);
+      if (!isCurrent()) return false;
       setProfile(profileData.profile);
       setCrm(crmData.entries);
+      return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Falha ao carregar o perfil do cliente.");
+      if (isCurrent()) {
+        setError(cause instanceof Error ? cause.message : "Falha ao carregar o perfil do cliente.");
+      }
+      return false;
     } finally {
-      setDetailLoading(false);
+      if (isCurrent()) setDetailLoading(false);
     }
   }, []);
 
@@ -269,10 +284,13 @@ export function ClientsWorkspace({ role, initialClientId }: { role: string; init
   }, [loadSummary]);
 
   useEffect(() => {
+    // Never render the previous customer's data while the new profile loads.
+    setProfile(null);
+    setCrm([]);
     if (selectedId) void loadDetail(selectedId);
     else {
-      setProfile(null);
-      setCrm([]);
+      detailGuard.current.invalidate();
+      setDetailLoading(false);
     }
   }, [loadDetail, selectedId]);
 
@@ -314,14 +332,20 @@ export function ClientsWorkspace({ role, initialClientId }: { role: string; init
   const largestSegment = segmentSummary[0] ?? null;
 
   async function runAction(action: () => Promise<void>, success: string) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      await action();
-      setNotice(success);
-      await loadSummary();
-      if (selectedId) await loadDetail(selectedId);
+      const result = await persistAndReload(action, async () => {
+        if (!await loadSummary()) throw Error("Atualização da lista de clientes falhou.");
+        const id = selectedIdRef.current;
+        if (id && !await loadDetail(id) && selectedIdRef.current === id) {
+          throw Error("Atualização do perfil do cliente falhou.");
+        }
+      });
+      setError(null);
+      setNotice(result.refreshError ? success + " " + savedButStaleMessage : success);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível concluir a operação.");
     } finally {
@@ -365,7 +389,7 @@ export function ClientsWorkspace({ role, initialClientId }: { role: string; init
     }, "Cliente cadastrado com sucesso.");
   }
 
-  if (profile && selectedId) {
+  if (profile && selectedId && profile.client.id === selectedId) {
     const credit = profile.financial?.credit;
     const vale = profile.financial?.vale;
     const selected = profile.client;
