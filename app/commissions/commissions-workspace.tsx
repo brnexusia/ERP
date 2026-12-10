@@ -1,4 +1,6 @@
 "use client";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { CommissionAdjustmentPanel } from "@/app/commissions/commission-adjustment-panel";
@@ -63,7 +65,7 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
     headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...(init?.headers ?? {}) },
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result?.error ?? "Não foi possível carregar os dados.");
+  if (!response.ok) throw new Error(apiValidationMessage(result, "Não foi possível carregar os dados."));
   return result as T;
 }
 
@@ -110,8 +112,10 @@ export function CommissionsWorkspace({
       setReport(reportPayload.report);
       setSellers(sellerPayload.sellers);
       setClosings(closingPayload.closings);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha ao carregar comissões.");
+      return false;
     } finally {
       setLoading(false);
     }
@@ -131,8 +135,10 @@ export function CommissionsWorkspace({
         method: "PATCH",
         body: JSON.stringify({ percent: raw ? raw.replace(",", ".") : null }),
       });
-      setNotice("Percentual atualizado. Será aplicado aos novos pedidos confirmados.");
-      await load();
+      const refreshed = await load();
+      setError(null);
+      const message = "Percentual atualizado. Será aplicado aos novos pedidos confirmados.";
+      setNotice(refreshed ? message : message + " " + savedButStaleMessage);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha ao atualizar percentual.");
     } finally {
@@ -157,8 +163,10 @@ export function CommissionsWorkspace({
       await getJson("/api/commissions/closings", {
         method: "POST", body: JSON.stringify({ month, kind, sourceId }),
       });
-      setNotice("Fechamento aprovado e conta a pagar criada. O pagamento permanece pendente até confirmação financeira.");
-      await load();
+      const refreshed = await load();
+      setError(null);
+      const message = "Fechamento aprovado e conta a pagar criada. O pagamento permanece pendente até confirmação financeira.";
+      setNotice(refreshed ? message : message + " " + savedButStaleMessage);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha ao fechar comissão.");
     } finally { setBusyClosing(null); }
@@ -174,8 +182,10 @@ export function CommissionsWorkspace({
     setNotice(null);
     try {
       await getJson(`/api/finance/payables/${closing.payableId}/settle`, { method: "POST" });
-      setNotice("Conta a pagar marcada como quitada. Nenhuma transferência foi iniciada.");
-      await load();
+      const refreshed = await load();
+      setError(null);
+      const message = "Conta a pagar marcada como quitada. Nenhuma transferência foi iniciada.";
+      setNotice(refreshed ? message : message + " " + savedButStaleMessage);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha ao registrar quitação.");
     } finally { setBusyClosing(null); }

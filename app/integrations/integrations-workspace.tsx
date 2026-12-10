@@ -1,4 +1,6 @@
 "use client";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -93,9 +95,10 @@ export function IntegrationsWorkspace() {
       const result = await api<{ integration: Integration }>("/api/integrations", {
         method: "POST", body: JSON.stringify(form),
       });
-      setNotice("Configuração salva. Nenhuma conexão foi verificada ou ativada.");
       setVisibleForm(false); setEditingId(null); setForm(empty());
-      await reload();
+      const outcome = await persistAndReload(async () => undefined, reload);
+      const message = "Configuração salva. Nenhuma conexão foi verificada ou ativada.";
+      setNotice(outcome.refreshError ? message + " " + savedButStaleMessage : message);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar o registro.");
     } finally { setBusy(false); }
