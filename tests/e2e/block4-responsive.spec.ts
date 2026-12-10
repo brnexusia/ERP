@@ -147,3 +147,25 @@ test("formulários principais continuam acessíveis e inteiros quando abertos", 
     });
   }
 });
+
+test("checkbox de promoção mantém tamanho e alinhamento de controle, não de campo de texto", async ({ page }) => {
+  await login(page);
+  await page.goto("/promotions");
+  const checkbox = page.getByRole("checkbox", { name: "Ativa dentro da vigência" });
+  await expect(checkbox).toBeVisible();
+  await expect(checkbox).toBeChecked();
+  const geometry = await checkbox.evaluate((input) => {
+    const box = input.getBoundingClientRect();
+    const label = input.closest("label")?.getBoundingClientRect();
+    return { width: box.width, height: box.height, center: (box.top + box.bottom) / 2,
+      labelCenter: label ? (label.top + label.bottom) / 2 : -999 };
+  });
+  expect(geometry.width, "Checkbox não pode herdar 100% da largura do formulário").toBeLessThanOrEqual(22);
+  expect(geometry.height, "Checkbox não pode herdar altura de input de texto").toBeLessThanOrEqual(22);
+  expect(Math.abs(geometry.center - geometry.labelCenter), "Checkbox e texto devem compartilhar a mesma linha")
+    .toBeLessThanOrEqual(6);
+  await checkbox.uncheck();
+  await expect(checkbox).not.toBeChecked();
+  await checkbox.check();
+  await expect(checkbox).toBeChecked();
+});
