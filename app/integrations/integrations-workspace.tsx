@@ -11,6 +11,9 @@ type Integration = {
   displayName: string;
   status: "DISABLED" | "DISCONNECTED" | "CONNECTED" | "ERROR";
   secretConfigured: boolean;
+  verificationStatus: "NOT_CONNECTED" | "CONFIGURED_UNTESTED" | "DISABLED";
+  executesActions: false;
+  testedAt: null;
   updatedAt: string;
 };
 type Form = {
@@ -23,9 +26,10 @@ const providers: Record<Provider, string> = {
   VAXCHAT: "VaxChat", VAXLAB: "VaxLab", GOPAGE: "GoPage", SHOPVAX: "ShopVax",
   WHATSAPP: "WhatsApp", PAYMENT_GATEWAY: "Gateway de pagamentos", ECOMMERCE: "E-commerce",
 };
-const statuses: Record<Integration["status"], string> = {
-  DISABLED: "Desabilitada", DISCONNECTED: "Não conectada",
-  CONNECTED: "Conectada (estado informado pelo runtime)", ERROR: "Erro",
+const verificationLabels: Record<Integration["verificationStatus"], string> = {
+  NOT_CONNECTED: "Não conectado",
+  CONFIGURED_UNTESTED: "Configurado, não testado",
+  DISABLED: "Desabilitado",
 };
 const empty = (): Form => ({ provider: "VAXCHAT", key: "", displayName: "", enabled: false });
 
@@ -88,9 +92,7 @@ export function IntegrationsWorkspace() {
       const result = await api<{ integration: Integration }>("/api/integrations", {
         method: "POST", body: JSON.stringify(form),
       });
-      setNotice(result.integration.status === "DISCONNECTED"
-        ? "Registro salvo. Conexão real ainda não configurada."
-        : "Registro atualizado. O status registrado não substitui um teste real com o provedor.");
+      setNotice("Configuração salva. Nenhuma conexão foi verificada ou ativada.");
       setVisibleForm(false); setEditingId(null); setForm(empty());
       await reload();
     } catch (cause) {
@@ -108,17 +110,17 @@ export function IntegrationsWorkspace() {
         <button type="button" className="primary-button" onClick={openCreate}>+ Novo registro</button>
       </header>
       <div className="erp-alert neutral" role="note">
-        Esta página registra provedores e estado administrativo, mas <strong>não conecta APIs</strong>.
-        Endpoints, autenticação, webhooks, credenciais e testes reais precisam do contrato de cada serviço.
-        Não cole senhas ou tokens em nomes/chaves.
+        Esta página registra configurações, mas <strong>não conecta nem testa APIs</strong>.
+        Não envia mensagens, não recebe webhooks, não sincroniza pedidos e não processa pagamentos.
+        Configurado não significa conectado. Não cole tokens em nomes/chaves.
       </div>
       {error && <div className="erp-alert error" role="alert">{error}</div>}
       {notice && <div className="erp-alert success" role="status">{notice}</div>}
       <div className="metric-grid">
         <div className="metric-card"><span>Registros</span><strong>{records.length}</strong></div>
         <div className="metric-card"><span>Habilitados</span><strong>{records.filter((r) => r.status !== "DISABLED").length}</strong></div>
-        <div className="metric-card"><span>Não conectados</span><strong>{records.filter((r) => r.status === "DISCONNECTED").length}</strong></div>
-        <div className="metric-card"><span>Com falha registrada</span><strong>{records.filter((r) => r.status === "ERROR").length}</strong></div>
+        <div className="metric-card"><span>Não conectados</span><strong>{records.filter((r) => r.verificationStatus === "NOT_CONNECTED").length}</strong></div>
+        <div className="metric-card"><span>Configurados, não testados</span><strong>{records.filter((r) => r.verificationStatus === "CONFIGURED_UNTESTED").length}</strong></div>
       </div>
       <section className="erp-panel">
         <div className="panel-heading"><h2>Provedores registrados</h2></div>
@@ -132,7 +134,8 @@ export function IntegrationsWorkspace() {
               <tbody>{filtered.map((entry) => <tr key={entry.id}>
                 <td>{providers[entry.provider]}</td>
                 <td><strong>{entry.displayName}</strong><small>{entry.key}</small></td>
-                <td><span className={`status-chip ${entry.status === "ERROR" ? "warning" : entry.status === "CONNECTED" ? "success" : ""}`}>{statuses[entry.status]}</span></td>
+                <td><span className="status-chip warning">{verificationLabels[entry.verificationStatus]}</span>
+                    <small>Sem teste real; não executa ações</small></td>
                 <td>{entry.secretConfigured ? "Configurada (oculta)" : "Não cadastrada"}</td>
                 <td><button type="button" className="table-action" onClick={() => openEdit(entry)}>Editar registro</button></td>
               </tr>)}</tbody>
