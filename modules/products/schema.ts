@@ -29,7 +29,7 @@ export const productCreateSchema = z
     barcode: z.string().trim().min(1).max(120).nullable().optional(),
     categoryId: z.string().cuid(),
     subcategoryId: z.string().cuid().nullable().optional(),
-    brandManufacturer: z.string().trim().min(1).max(200),
+    brandManufacturer: z.string().trim().max(200).default(""),
     description: z.string().trim().min(1).max(10000),
     technicalAttributes: z.record(z.string().trim().min(1).max(120), technicalAttributeValue).optional(),
     photos: z.array(productPhotoSchema).max(50).default([]),
