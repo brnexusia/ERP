@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { saoPauloDayISO } from "@/lib/dates/sao-paulo-day";
 
 type Amount = string | number;
 type CommercialReport = {
@@ -57,8 +58,7 @@ const barWidth = (value: number) => Math.max(0, Math.min(100, value)).toFixed(2)
 const date = (value: string | null | undefined) =>
   value ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short",
     timeZone: "America/Sao_Paulo" }).format(new Date(value)) : "—";
-const dayToISO = (day: string, end = false) =>
-  new Date(day + (end ? "T23:59:59.999-03:00" : "T00:00:00.000-03:00")).toISOString();
+const dayToISO = saoPauloDayISO;
 async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(path, { cache: "no-store" });
   const payload = await response.json().catch(() => ({}));

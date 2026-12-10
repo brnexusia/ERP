@@ -350,8 +350,13 @@ async function main() {
     }), 1, "Orçamento, pedido, pagamento e entrega devem compartilhar a mesma venda.");
 
     const stock = await db.productStock.findUniqueOrThrow({ where: { productId: productId! } });
-    assert.equal(stock.quantity.toFixed(3), "10.000",
-      "Fluxo comercial não pode movimentar estoque antes das regras do módulo 3.");
+    assert.equal(stock.quantity.toFixed(3), "9.000",
+      "Confirmar o pedido deve debitar 1 unidade; separação e entrega não fazem nova baixa.");
+    const stockDebits = await db.auditLog.count({
+      where: { organizationId: organization.id, entityType: "ProductStock", entityId: stock.id,
+        action: "SALE_STOCK_DEBIT" },
+    });
+    assert.equal(stockDebits, 1, "O pedido deve gerar uma única baixa auditada.");
 
     const previewMonth = state.orderedAt!.toISOString().slice(0, 7);
     const payableCountBefore = await db.accountPayable.count({

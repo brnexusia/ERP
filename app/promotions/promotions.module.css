@@ -7,3 +7,27 @@
 .wide{grid-column:1/-1;}.actions{grid-column:1/-1;display:flex;justify-content:flex-end;gap:10px;}.hint{color:var(--erp-muted);font-size:10px;line-height:1.6;}
 @media(max-width:740px){.form{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:480px){.form{grid-template-columns:1fr;}.actions button{flex:1;}}
+
+/* The percentage promotion activation control is a checkbox, not a text field.
+   Avoid inheriting full-width / 38px height from the generic input rule. */
+.form .check {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  min-height: 28px;
+  cursor: pointer;
+}
+.form .check input[type="checkbox"] {
+  display: block;
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  max-width: 17px;
+  padding: 0;
+  margin: 0;
+  flex: 0 0 17px;
+  border-radius: 3px;
+  accent-color: var(--erp-gold);
+}

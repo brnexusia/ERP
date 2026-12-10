@@ -59,9 +59,9 @@ O realizado usa somente vendas `PAID`. O ERP calcula realizado, percentual de at
 
 ## 8. Promoções e descontos progressivos
 
-**Falta definir:** fórmula (percentual, valor fixo, preço especial etc.); combinação e prioridade; arredondamento; vigência; aplicação automática/manual; interação com vale, crédito e demais condições.
+**Motor mínimo implementado por decisão de 10/12/2026 (Bloco 2):** somente produto/categoria, desconto percentual com vigência e ativação explícitas; produto tem prioridade sobre categoria; dentro do mesmo tipo usa-se maior percentual, sem acumular. Arredondamento HALF_UP por linha e preservação do total de orçamentos já gravados. O desconto promocional é separado do desconto gerencial aprovado manualmente, aplicado sobre o valor pós-promoção.
 
-A engine definitiva só será construída após essa decisão.
+**Continua sem motor:** descontos progressivos por valor ou quantidade, combinações múltiplas ou regras especiais. Esses tipos permanecem inativos e não são oferecidos na criação operacional. Integrações externas e promoções em checkout externo também ficam fora desta rodada.
 
 ## 9. Integrações externas
 

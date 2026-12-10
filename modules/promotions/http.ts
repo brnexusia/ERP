@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { PermissionDeniedError } from "@/lib/auth/permissions";
-import { PromotionDraftNotFoundError } from "@/modules/promotions/service";
+import { PromotionDraftNotFoundError, PromotionDraftRuleError } from "@/modules/promotions/service";
 
 export function promotionErrorResponse(error: unknown): NextResponse | null {
   if (error instanceof PermissionDeniedError) {
@@ -8,6 +8,9 @@ export function promotionErrorResponse(error: unknown): NextResponse | null {
   }
   if (error instanceof PromotionDraftNotFoundError) {
     return NextResponse.json({ error: error.message }, { status: 404 });
+  }
+  if (error instanceof PromotionDraftRuleError) {
+    return NextResponse.json({ error: error.message }, { status: 422 });
   }
   return null;
 }

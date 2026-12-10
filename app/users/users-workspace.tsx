@@ -1,4 +1,6 @@
 "use client";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
@@ -24,7 +26,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     headers: { ...(options?.body ? { "Content-Type": "application/json" } : {}), ...options?.headers },
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Não foi possível concluir a operação.");
+  if (!response.ok) throw new Error(apiValidationMessage(data, "Não foi possível concluir a operação."));
   return data as T;
 }
 
@@ -66,9 +68,8 @@ export function UsersWorkspace({ actorRole }: { actorRole: string }) {
     if (busy) return false;
     setError(null); setNotice(null); setBusy(true);
     try {
-      await action();
-      await refresh();
-      setNotice(success);
+      const outcome = await persistAndReload(action, refresh);
+      setNotice(outcome.refreshError ? success + " " + savedButStaleMessage : success);
       return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha ao salvar.");

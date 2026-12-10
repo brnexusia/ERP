@@ -5,7 +5,7 @@ import styles from "./products.module.css";
 
 type Values = { quantity: string | null; minimum: string | null; maximum: string | null };
 type Entry = {
-  id: string; createdAt: string; actorName: string;
+  id: string; createdAt: string; actorName: string; kind?: string; saleId?: string | null;
   before: Values | null; after: Values | null; delta: string | null; reason: string | null;
 };
 
@@ -36,18 +36,22 @@ export function StockHistory({ productId, revision }: { productId: string; revis
 
   return (
     <section aria-label="Histórico de ajustes de estoque">
-      <h3>Histórico de ajustes de estoque</h3>
-      <p className={styles.hint}>Últimos 50 ajustes manuais registrados, com responsável e valores anteriores.
-        Movimentações anteriores à atualização podem não ter a quantidade anterior disponível.</p>
+      <h3>Histórico de movimentações de estoque</h3>
+      <p className={styles.hint}>Últimas 50 movimentações, incluindo ajustes manuais, baixas por pedido confirmado e devoluções por cancelamento.
+        Registros antigos podem não ter valor anterior disponível.</p>
       {loading ? <p className={styles.hint}>Carregando histórico...</p>
         : error ? <p className="erp-alert error" role="alert">{error}</p>
-        : entries.length === 0 ? <p className={styles.hint}>Nenhum ajuste manual registrado.</p>
+        : entries.length === 0 ? <p className={styles.hint}>Nenhuma movimentação registrada.</p>
         : <div className={styles.historyOverflow}>
             <table className={styles.historyTable}>
-              <thead><tr><th>Data</th><th>Responsável</th><th>Antes</th><th>Depois</th><th>Variação</th><th>Motivo</th></tr></thead>
+              <thead><tr><th>Data</th><th>Tipo</th><th>Responsável</th><th>Antes</th><th>Depois</th><th>Variação</th><th>Motivo</th></tr></thead>
               <tbody>{entries.map((entry) => (
                 <tr key={entry.id}>
                   <td>{new Date(entry.createdAt).toLocaleString("pt-BR")}</td>
+                  <td>{entry.kind === "SALE_DEBIT" ? "Baixa por pedido" :
+                    entry.kind === "SALE_RESTORE" ? "Devolução por cancelamento" : "Ajuste manual"}
+                    {entry.saleId ? ` · ${entry.saleId.slice(0, 8)}` : ""}
+                  </td>
                   <td>{entry.actorName}</td>
                   <td>{display(entry.before?.quantity)}</td>
                   <td>{display(entry.after?.quantity)}</td>

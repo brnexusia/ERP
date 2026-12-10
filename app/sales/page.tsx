@@ -15,6 +15,7 @@ export default async function SalesPage() {
         canWrite={["OWNER", "ADMIN", "MANAGER", "SELLER"].includes(session.role)}
         canReviewCheques={["OWNER", "ADMIN", "MANAGER", "FINANCE", "VIEWER"].includes(session.role)}
         canManageCheques={["OWNER", "ADMIN", "FINANCE"].includes(session.role)}
+        canCancelPaid={["OWNER", "ADMIN"].includes(session.role)}
       />
     </ModuleShell>
   );

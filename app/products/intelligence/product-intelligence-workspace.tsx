@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { type FormEvent, useState } from "react";
+import { saoPauloDayISO } from "@/lib/dates/sao-paulo-day";
 import styles from "./intelligence.module.css";
 
 type Metric = "REVENUE" | "SOLD_QUANTITY" | "PAID_SALES";
@@ -56,9 +57,7 @@ export function ProductIntelligenceWorkspace() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!start || !end) { setError("Informe o período completo."); return; }
-    const startDate = new Date(start);
-    const endDate = new Date(end);
-    if (endDate < startDate) { setError("O fim do período deve ser posterior ao início."); return; }
+    if (end < start) { setError("O fim do período deve ser posterior ao início."); return; }
     if (mode === "LOW_OUTPUT" && (threshold.trim() === "" ||
         !Number.isFinite(Number(threshold)) || Number(threshold) < 0)) {
       setError("Informe um limiar numérico não negativo."); return;
@@ -72,7 +71,7 @@ export function ProductIntelligenceWorkspace() {
     setBusy(true); setError(null);
     setView(null); setMetrics(null); setAbc(null); setLow(null);
     const params = new URLSearchParams({
-      start: startDate.toISOString(), end: endDate.toISOString(),
+      start: saoPauloDayISO(start), end: saoPauloDayISO(end, true),
     });
     try {
       if (mode === "ABC") {
@@ -125,9 +124,9 @@ export function ProductIntelligenceWorkspace() {
             <option value="ABC">Distribuição de importância (base ABC)</option>
             <option value="LOW_OUTPUT">Baixa saída por limiar informado</option>
           </select></label>
-          <label>Início do período<input required type="datetime-local" value={start}
+          <label>Início do período<input required type="date" value={start}
             onChange={(event) => setStart(event.target.value)} /></label>
-          <label>Fim do período<input required type="datetime-local" value={end}
+          <label>Fim do período<input required type="date" min={start || undefined} value={end}
             onChange={(event) => setEnd(event.target.value)} /></label>
           {mode !== "METRICS" && <label>Métrica<select value={metric} onChange={(event) => setMetric(event.target.value as Metric)}>
             <option value="REVENUE">Faturamento</option>

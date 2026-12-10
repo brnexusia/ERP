@@ -17,10 +17,19 @@ export class IntegrationNotFoundError extends Error {
   }
 }
 
-function publicIntegration<T extends { secretRef: string | null; settings: Prisma.JsonValue | null }>(integration: T) {
+function publicIntegration<T extends { secretRef: string | null; settings: Prisma.JsonValue | null; status: IntegrationStatus }>(integration: T) {
   const { secretRef, settings, ...safe } = integration;
+  // Registry-only implementation has no authenticated connection probe.
+  // A historical CONNECTED flag is not verification evidence.
+  const enabled = integration.status !== "DISABLED";
+  const configured = Boolean(secretRef) || settings !== null;
   return {
     ...safe,
+    status: enabled ? "DISCONNECTED" as const : "DISABLED" as const,
+    verificationStatus: !enabled ? "DISABLED" as const
+      : configured ? "CONFIGURED_UNTESTED" as const : "NOT_CONNECTED" as const,
+    testedAt: null,
+    executesActions: false,
     settings: redactUnsafeSettings(settings),
     secretConfigured: Boolean(secretRef),
   };
@@ -61,11 +70,8 @@ export async function upsertIntegration(
       },
     });
 
-    const nextStatus: IntegrationStatus = input.enabled
-      ? existing?.status === "CONNECTED" || existing?.status === "ERROR"
-        ? existing.status
-        : "DISCONNECTED"
-      : "DISABLED";
+    // Saving configuration must never imply a successful handshake.
+    const nextStatus: IntegrationStatus = input.enabled ? "DISCONNECTED" : "DISABLED";
 
     const integration = existing
       ? await tx.integration.update({

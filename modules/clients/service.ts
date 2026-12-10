@@ -17,6 +17,13 @@ export class ClientConflictError extends Error {
   }
 }
 
+export class ClientInvalidRepresentativeError extends Error {
+  constructor() {
+    super("Representante não encontrado nesta empresa. Escolha um representante válido.");
+    this.name = "ClientInvalidRepresentativeError";
+  }
+}
+
 export class ClientNotFoundError extends Error {
   constructor() {
     super("Cliente não encontrado.");
@@ -50,7 +57,7 @@ async function verifyRepresentative(
     where: { id: representativeId, organizationId },
     select: { id: true },
   });
-  if (!match) throw new Error("Representante não encontrado nesta empresa.");
+  if (!match) throw new ClientInvalidRepresentativeError();
 }
 
 export async function listClients(context: ClientAccessContext) {

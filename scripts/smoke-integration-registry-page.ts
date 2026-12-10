@@ -50,7 +50,7 @@ async function main() {
     assert.equal(page.status, 200);
     const html = await page.text();
     assert.ok(html.includes("Registro administrativo de provedores"));
-    assert.ok(html.includes("não conecta APIs"), "Interface não deve simular conexão.");
+    assert.ok(html.includes("não conecta nem testa APIs"), "Interface não deve simular conexão.");
 
     const save = await fetch(base + "/api/integrations", {
       method: "POST", headers: { Cookie: ownerCookie, "Content-Type": "application/json" },
@@ -110,6 +110,16 @@ async function main() {
     assert.ok(loaded);
     assert.equal(loaded.settings.displayMode, "manual");
     assert.equal(loaded.settings.nested[0].publicFlag, true);
+    // A historical runtime label is NOT a real connection probe.
+    await db.integration.update({ where: { id: integrationId! }, data: { status: "CONNECTED" } });
+    const readUnverified = await fetch(base + "/api/integrations", { headers: { Cookie: ownerCookie } });
+    assert.equal(readUnverified.status, 200);
+    const unverified = (await readUnverified.json()).integrations.find(
+      (item: { id: string }) => item.id === integrationId);
+    assert.equal(unverified.status, "DISCONNECTED");
+    assert.equal(unverified.verificationStatus, "CONFIGURED_UNTESTED");
+    assert.equal(unverified.executesActions, false);
+    assert.equal(unverified.testedAt, null);
 
     const safeUpdate = await fetch(base + "/api/integrations", {
       method: "POST", headers: { Cookie: ownerCookie, "Content-Type": "application/json" },

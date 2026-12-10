@@ -4,7 +4,7 @@ import { z } from "zod";
 const quantity = z
   .union([z.string(), z.number()])
   .transform((value) => (typeof value === "number" ? value.toString() : value.trim().replace(",", ".")))
-  .refine((value) => /^\d{1,12}(?:\.\d{1,3})?$/.test(value) && Number(value) > 0, "Quantidade inválida.");
+  .refine((value) => /^\d{1,11}(?:\.\d{1,3})?$/.test(value) && Number(value) > 0, "Quantidade inválida.");
 
 const money = z
   .union([z.string(), z.number()])
@@ -48,7 +48,9 @@ export const saleQuoteUpdateSchema = z
 export const salePaymentCreateSchema = z
   .object({
     method: z.nativeEnum(PaymentMethod),
-    status: z.nativeEnum(PaymentStatus),
+    // Optional for legacy API clients; interactive UI always sends a stable UUID per intent.
+    idempotencyKey: z.string().uuid().optional(),
+    status: z.enum(["PENDING", "PAID"]),
     amount: money,
     dueDate: z.string().datetime({ offset: true }).transform((value) => new Date(value)).nullable().optional(),
     chequeBank: z.string().trim().max(120).nullable().optional(),
@@ -76,7 +78,7 @@ export const salePaymentCreateSchema = z
   });
 
 export const salePaymentUpdateSchema = z.object({
-  status: z.nativeEnum(PaymentStatus),
+  status: z.literal("PAID"),
 });
 
 export type ClientSellerAssignmentInput = z.infer<typeof clientSellerAssignmentSchema>;

@@ -1,4 +1,6 @@
 "use client";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
@@ -21,7 +23,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload?.error ?? "Não foi possível concluir a operação.");
+  if (!response.ok) throw new Error(apiValidationMessage(payload, "Não foi possível concluir a operação."));
   return payload as T;
 }
 
@@ -59,8 +61,10 @@ export function ClientSettingsWorkspace({ role }: { role: string }) {
       setRepresentatives(representativeData.representatives);
       setInactivityDays(settingData.settings?.inactivityDays ?? null);
       setIntegrations(integrationData.integrations);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha ao carregar configurações.");
+      return false;
     }
   }, [canManage]);
 
@@ -69,18 +73,16 @@ export function ClientSettingsWorkspace({ role }: { role: string }) {
   }, [load]);
 
   async function run(action: () => Promise<void>, success: string) {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
+    if (busy) return;
+    setBusy(true); setError(null); setNotice(null);
     try {
       await action();
-      setNotice(success);
-      await load();
+      const refreshed = await load();
+      setError(null);
+      setNotice(refreshed ? success : success + " " + savedButStaleMessage);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível concluir a operação.");
-    } finally {
-      setBusy(false);
-    }
+    } finally { setBusy(false); }
   }
 
   const vaxChat = integrations.find((item) => item.provider === "VAXCHAT");

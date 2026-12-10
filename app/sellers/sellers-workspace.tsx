@@ -1,5 +1,7 @@
 "use client";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { saoPauloDayISO } from "@/lib/dates/sao-paulo-day";
 
 type Seller = { id: string; user: { id: string; name: string; email?: string; status: string } };
 type Goal = { id: string; metric: "REVENUE" | "SALES" | "CLIENTS"; targetValue: string;
@@ -15,14 +17,15 @@ type Profile = {
 };
 const currency = (v: string | number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(v));
 const metricText = (key: Goal["metric"]) => ({ REVENUE: "Faturamento", SALES: "Vendas", CLIENTS: "Clientes" })[key];
-const date = (v: string) => new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" }).format(new Date(v));
+const date = (v: string) => new Intl.DateTimeFormat("pt-BR", { dateStyle: "short",
+  timeZone: "America/Sao_Paulo" }).format(new Date(v));
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init, cache: "no-store",
     headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers },
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Falha ao consultar vendedores.");
+  if (!response.ok) throw new Error(apiValidationMessage(data, "Falha ao consultar vendedores."));
   return data as T;
 }
 
@@ -40,8 +43,8 @@ export function SellersWorkspace({ canManage }: { canManage: boolean }) {
 
   const loadProfile = useCallback(async (id: string, startDate: string, endDate: string) => {
     const params = new URLSearchParams();
-    if (startDate) params.set("start", new Date(startDate + "T00:00:00Z").toISOString());
-    if (endDate) params.set("end", new Date(endDate + "T23:59:59.999Z").toISOString());
+    if (startDate) params.set("start", saoPauloDayISO(startDate));
+    if (endDate) params.set("end", saoPauloDayISO(endDate, true));
     const response = await request<{ profile: Profile }>(`/api/sellers/${id}/profile?${params}`);
     setProfile(response.profile);
   }, []);
@@ -95,8 +98,8 @@ export function SellersWorkspace({ canManage }: { canManage: boolean }) {
         body: JSON.stringify({
           metric: data.get("metric"),
           targetValue: String(data.get("targetValue") ?? ""),
-          startAt: new Date(first + "T00:00:00Z").toISOString(),
-          endAt: new Date(last + "T23:59:59.999Z").toISOString(),
+          startAt: saoPauloDayISO(first),
+          endAt: saoPauloDayISO(last, true),
           note: String(data.get("note") ?? "") || null,
         }),
       });

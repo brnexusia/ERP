@@ -8,8 +8,8 @@ const save4 = process.env.ERP_ENABLE_MODULE_4;
 try {
   delete process.env.ERP_ENABLE_MODULE_3;
   delete process.env.ERP_ENABLE_MODULE_4;
-  assert.equal(isModuleReleased(3), false);
-  assert.equal(isModuleReleased(4), false);
+  assert.equal(isModuleReleased(3), true);
+  assert.equal(isModuleReleased(4), true);
   const blocked: Array<[string, string, number]> = [
     ["/products", "GET", 3], ["/products/intelligence", "GET", 3],
     ["/catalog/token", "GET", 3], ["/api/catalog/token", "GET", 3],
@@ -24,6 +24,12 @@ try {
     ["/api/promotions", "GET", 4], ["/api/promotions/id", "PATCH", 4],
     ["/api/integrations", "POST", 4],
   ];
+  // Default release: ALL four modules work, including direct APIs and pages.
+  for (const [path, verb] of blocked) {
+    assert.equal(blockedModule(path, verb), null, path + " default enabled");
+  }
+  process.env.ERP_ENABLE_MODULE_3 = "false";
+  process.env.ERP_ENABLE_MODULE_4 = "false";
   for (const [path, verb, moduleNumber] of blocked) {
     assert.equal(blockedModule(path, verb), moduleNumber, path);
     const res = middleware(new NextRequest("http://localhost:3000" + path, { method: verb }));
@@ -51,7 +57,7 @@ try {
   }
   assert.equal(routeModule("/api/products", "POST"), 3);
   assert.equal(routeModule("/api/products", "GET"), null);
-  console.log("Release gate 1/2 liberados, 3/4 bloqueados por padrão, exceções e liberação via ambiente: OK");
+  console.log("Release gate: 1–4 liberados por padrão; 3/4 bloqueados somente com false explícito: OK");
 } finally {
   if (save3 === undefined) delete process.env.ERP_ENABLE_MODULE_3;
   else process.env.ERP_ENABLE_MODULE_3 = save3;

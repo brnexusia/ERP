@@ -92,6 +92,7 @@ enum SaleStage {
   QUOTE
   ORDER
   PAID
+  CANCELED
 }
 
 enum SalesChannel {
@@ -112,6 +113,8 @@ enum PaymentMethod {
 enum PaymentStatus {
   PENDING
   PAID
+  CANCELED
+  REFUNDED
 }
 
 enum SupportKind {
@@ -611,6 +614,8 @@ model Sale {
   representativeRate Decimal?     @db.Decimal(5, 2)
   sellerCommissionRate Decimal? @db.Decimal(5, 2)
   discountAmount      Decimal @default(0) @db.Decimal(14, 2)
+  promotionDiscountAmount Decimal @default(0) @db.Decimal(14, 2)
+  promotionDetails     Json @default("[]")
   fulfillmentRequired Boolean @default(true)
   stage              SaleStage    @default(QUOTE)
   channel            SalesChannel
@@ -618,6 +623,9 @@ model Sale {
   quotedAt           DateTime     @default(now())
   orderedAt          DateTime?
   paidAt             DateTime?
+  canceledAt         DateTime?
+  canceledByUserId   String?
+  cancellationReason String?
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 
@@ -663,6 +671,7 @@ model SalePayment {
   id             String        @id @default(cuid())
   organizationId String
   saleId         String
+  idempotencyKey String?
   method         PaymentMethod
   status         PaymentStatus @default(PENDING)
   amount         Decimal       @db.Decimal(14, 2)
@@ -672,6 +681,7 @@ model SalePayment {
   chequeHolder   String?
   chequeDepositAt DateTime?
   settledAt      DateTime?
+  refundedAt     DateTime?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -680,6 +690,7 @@ model SalePayment {
   reconciliations BankReconciliation[]
   chequeReturn    SaleChequeReturn?
 
+  @@unique([organizationId, saleId, idempotencyKey], map: "sale_payment_idempotency_unique")
   @@index([organizationId, saleId, createdAt])
   @@index([organizationId, method, createdAt])
   @@index([organizationId, status, dueDate])
@@ -967,6 +978,10 @@ model PromotionDraft {
   productId       String?
   categoryId      String?
   notes           String?
+  discountPercent Decimal? @db.Decimal(5, 2)
+  startsAt        DateTime?
+  endsAt          DateTime?
+  active          Boolean @default(false)
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 

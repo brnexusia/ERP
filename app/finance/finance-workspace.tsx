@@ -1,16 +1,20 @@
 "use client";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { saoPauloDayISO } from "@/lib/dates/sao-paulo-day";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
 import Link from "next/link";
 import styles from "./finance.module.css";
 
 type Payable = {
   id: string; description: string; amount: string; dueDate: string; paidAt: string | null;
-  status: "PENDING" | "PAID"; overdue: boolean; reconciledAmount: string;
+  status: "PENDING" | "PAID" | "CANCELED"; overdue: boolean; reconciledAmount: string;
 };
 type Receivable = {
   id: string; amount: string; dueDate: string | null; settledAt: string | null;
-  method: string; status: "PENDING" | "PAID"; overdue: boolean; reconciledAmount: string;
+  method: string; status: "PENDING" | "PAID" | "CANCELED" | "REFUNDED";
+  overdue: boolean; reconciledAmount: string; unallocated?: boolean;
   chequeReturn?: { id: string } | null;
   sale: { client: { name: string }; id: string };
 };
@@ -51,7 +55,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "Falha na operação financeira.");
+  if (!response.ok) throw new Error(apiValidationMessage(body, "Falha na operação financeira."));
   return body as T;
 }
 
@@ -69,6 +73,8 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
   const [bankId, setBankId] = useState("");
   const [targetId, setTargetId] = useState("");
   const [reconcileForm, setReconcileForm] = useState({ amount: "", note: "" });
+  const [creatingInstallmentFor, setCreatingInstallmentFor] = useState<string | null>(null);
+  const installmentKeys = useRef<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
@@ -76,8 +82,8 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
 
   const load = useCallback(async (period: { from: string; to: string }) => {
     const params = new URLSearchParams();
-    if (period.from) params.set("from", iso(period.from));
-    if (period.to) params.set("to", iso(period.to));
+    if (period.from) params.set("from", saoPauloDayISO(period.from));
+    if (period.to) params.set("to", saoPauloDayISO(period.to, true));
     const query = params.toString();
     const [reportResult, cashResult, payableResult, receivableResult, bankResult] = await Promise.all([
       request<{ report: Report }>(`/api/finance/reports${query ? `?${query}` : ""}`),
@@ -102,9 +108,42 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
   async function mutate(action: () => Promise<unknown>, success: string) {
     if (busy || !canWrite) return;
     setBusy(true); setError(null); setNotice(null);
-    try { await action(); await load(selectedPeriod); setNotice(success); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao salvar."); }
-    finally { setBusy(false); }
+    try {
+      const outcome = await persistAndReload(action, () => load(selectedPeriod));
+      setNotice(outcome.refreshError ? success + " " + savedButStaleMessage : success);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Falha ao salvar.");
+    } finally { setBusy(false); }
+  }
+
+  async function createInstallment(event: FormEvent<HTMLFormElement>, item: Receivable) {
+    event.preventDefault();
+    if (busy || !canWrite || !item.unallocated) return;
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const method = String(values.get("method") ?? "PIX");
+    const status = String(values.get("status") ?? "PENDING");
+    const due = String(values.get("dueDate") ?? "");
+    if (status === "PENDING" && ["BOLETO", "CHEQUE", "VALE"].includes(method) && !due) {
+      setError("Informe o vencimento para boleto, cheque ou vale pendente.");
+      return;
+    }
+    const amount = String(values.get("amount") ?? "");
+    // A stable key lets a retried request return the original installment.
+    if (!installmentKeys.current[item.sale.id]) {
+      installmentKeys.current[item.sale.id] = crypto.randomUUID();
+    }
+    const idempotencyKey = installmentKeys.current[item.sale.id];
+    await mutate(async () => {
+      await request(`/api/finance/receivables/${item.sale.id}/installments`, {
+        method: "POST", body: JSON.stringify({
+          method, status, amount, idempotencyKey,
+          ...(due ? { dueDate: new Date(due + "T12:00:00").toISOString() } : {}),
+        }),
+      });
+      delete installmentKeys.current[item.sale.id];
+      setCreatingInstallmentFor(null);
+    }, "Parcela criada a partir do saldo sem parcela.");
   }
 
   async function addPayable(event: FormEvent<HTMLFormElement>) {
@@ -170,8 +209,8 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
           if (from && to && new Date(from) > new Date(to)) { setError("Início deve ser anterior ou igual ao fim."); return; }
           setError(null); setSelectedPeriod({ from, to });
         }}>
-          <label>De<input type="datetime-local" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
-          <label>Até<input type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+          <label>De<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+          <label>Até<input type="date" min={from || undefined} value={to} onChange={(event) => setTo(event.target.value)} /></label>
           <button type="submit" className="secondary-button">Aplicar período</button>
           <button type="button" className="text-button" onClick={() => { setFrom(""); setTo(""); setSelectedPeriod({ from: "", to: "" }); }}>Todos os períodos</button>
         </form>
@@ -192,12 +231,37 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
 
       <section className="erp-panel">
         <div className="panel-heading"><h2>Contas a receber</h2><Link href="/receivables" className="text-button">Cobranças avulsas</Link></div>
-        <div className="client-table-wrap"><table className="client-table"><thead><tr><th>Cliente</th><th>Valor</th><th>Forma</th><th>Vencimento</th><th>Situação</th></tr></thead>
+        <div className="client-table-wrap"><table className="client-table"><thead><tr><th>Cliente</th><th>Valor</th><th>Forma</th><th>Vencimento</th><th>Situação</th><th>Ação</th></tr></thead>
           <tbody>{receivables.map((r) => <tr key={r.id}><td>{r.sale.client.name}</td>
-            <td>{currency(r.amount)}</td><td>{r.method}</td><td>{date(r.dueDate)}</td>
-            <td><span className={`status-chip ${r.overdue ? "warning" : r.status === "PAID" ? "success" : ""}`}>{r.overdue ? "Vencido" : r.status === "PAID" ? "Pago" : "Pendente"}</span></td>
+            <td>{currency(r.amount)}</td><td>{r.unallocated ? "Saldo sem parcela" : r.method}</td><td>{date(r.dueDate)}</td>
+            <td><span className={`status-chip ${r.overdue ? "warning" : r.status === "PAID" ? "success" : ""}`}>
+              {r.status === "REFUNDED" ? "Estornado" : r.status === "CANCELED" ? "Cancelado"
+                : r.unallocated ? "A parcelar" : r.overdue ? "Vencido" : r.status === "PAID" ? "Pago" : "Pendente"}
+            </span></td>
+            <td>{r.unallocated && canWrite ? <button type="button" className="table-action" disabled={busy}
+              onClick={() => setCreatingInstallmentFor(creatingInstallmentFor === r.sale.id ? null : r.sale.id)}>
+              {creatingInstallmentFor === r.sale.id ? "Fechar" : "Gerar parcela"}
+            </button> : "—"}</td>
           </tr>)}</tbody></table>{receivables.length === 0 && <p className="empty-state">Sem contas a receber.</p>}
         </div>
+        {canWrite && receivables.filter((r) => r.unallocated && creatingInstallmentFor === r.sale.id).map((r) => (
+          <form key={r.id} className={styles.gridForm}
+            onSubmit={(event) => void createInstallment(event, r)}>
+            <h3>Gerar parcela — {r.sale.client.name} · saldo {currency(r.amount)}</h3>
+
+            <label>Forma<select name="method" defaultValue="PIX">
+              <option value="PIX">Pix</option><option value="CARD">Cartão</option>
+              <option value="CASH">Dinheiro</option><option value="BOLETO">Boleto</option>
+              <option value="CHEQUE">Cheque</option><option value="VALE">Vale</option>
+            </select></label>
+            <label>Status<select name="status" defaultValue="PENDING">
+              <option value="PENDING">Pendente</option><option value="PAID">Quitado</option>
+            </select></label>
+            <label>Valor<input name="amount" inputMode="decimal" defaultValue={r.amount} required/></label>
+            <label>Vencimento (para boleto/cheque/vale)<input name="dueDate" type="date"/></label>
+            <button type="submit" className="primary-button" disabled={busy}>Registrar parcela</button>
+          </form>
+        ))}
       </section>
 
       <section className="erp-panel">
@@ -211,8 +275,8 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
         <div className="client-table-wrap"><table className="client-table"><thead><tr><th>Descrição</th><th>Valor</th><th>Vencimento</th><th>Status</th><th>Ação</th></tr></thead>
           <tbody>{payables.map((row) => <tr key={row.id}><td>{row.description}</td>
             <td>{currency(row.amount)}</td><td>{date(row.dueDate)}</td>
-            <td><span className={`status-chip ${row.overdue ? "warning" : row.status === "PAID" ? "success" : ""}`}>{row.status === "PAID" ? "Pago" : row.overdue ? "Vencido" : "Pendente"}</span></td>
-            <td>{canWrite && row.status !== "PAID" ? <button type="button" className="table-action" disabled={busy} onClick={() => void settle(row.id)}>Marcar pago</button> : "—"}</td></tr>)}</tbody>
+            <td><span className={`status-chip ${row.overdue ? "warning" : row.status === "PAID" ? "success" : ""}`}>{row.status === "PAID" ? "Pago" : row.status === "CANCELED" ? "Cancelado" : row.overdue ? "Vencido" : "Pendente"}</span></td>
+            <td>{canWrite && row.status === "PENDING" ? <button type="button" className="table-action" disabled={busy} onClick={() => void settle(row.id)}>Marcar pago</button> : "—"}</td></tr>)}</tbody>
         </table>{payables.length === 0 && <p className="empty-state">Sem contas a pagar.</p>}</div>
       </section>
 

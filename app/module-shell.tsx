@@ -4,6 +4,7 @@ import type { MembershipRole } from "@prisma/client";
 import { hasPermission } from "@/lib/auth/permissions";
 import { LogoutButton } from "@/app/logout-button";
 import { isModuleReleased } from "@/lib/module-release";
+import { MobileNavigation } from "@/app/mobile-navigation";
 
 type ModuleShellProps = {
   children: ReactNode;
@@ -80,7 +81,14 @@ export function ModuleShell({
           </div>
         </div>
 
-        <nav className="erp-nav" aria-label="Navegação principal" tabIndex={0}>
+        <MobileNavigation activeLabel={{
+          users: "Equipe & Acessos", sellers: "Vendedores & Metas", dashboard: "Dashboard Geral",
+          clients: "Clientes & CRM", settings: "Configurações", commissions: "Comissões",
+          sales: "Vendas & Pedidos", receivables: "Cobranças avulsas",
+          support: "Atendimento & SAC", reports: "Relatórios & BI",
+          products: "Produtos & Estoque", integrations: "Integrações",
+          finance: "Financeiro", promotions: "Promoções", alerts: "Central de alertas",
+        }[active]}>
           <p className="erp-nav-section">Principal</p>
           <Link className={active === "dashboard" ? "active" : ""} href="/">
             <NavIcon kind="dashboard" />
@@ -144,7 +152,7 @@ export function ModuleShell({
             </span>
           ))}
           {hasPermission(role, "organization:manage") && (isModuleReleased(4) ? (
-            <Link className={active === "promotions" ? "active" : ""} href="/promotions"><NavIcon kind="sales" /><span>Promoções · rascunhos</span><b>04</b></Link>
+            <Link className={active === "promotions" ? "active" : ""} href="/promotions"><NavIcon kind="sales" /><span>Promoções</span><b>04</b></Link>
           ) : (
             <span className="erp-nav-disabled" aria-disabled="true" title="Módulo 4 bloqueado até liberação">
               <NavIcon kind="sales" /><span>Promoções</span><b>🔒 04</b>
@@ -154,7 +162,7 @@ export function ModuleShell({
             <NavIcon kind="settings" />
             <span>Configurações</span>
           </Link>
-        </nav>
+        </MobileNavigation>
 
         <div className="erp-sidebar-footer">
           <div className="erp-org-pill">

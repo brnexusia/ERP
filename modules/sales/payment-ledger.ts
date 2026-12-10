@@ -158,3 +158,49 @@ export async function redeemClientVale(
     },
   });
 }
+
+/**
+ * Undo a VALE redemption once, only for an already-paid payment canceled in
+ * its sale transaction. Callers guard sale.stage and payment.status.
+ */
+export async function refundClientVale(
+  tx: LedgerTx,
+  context: LedgerContext,
+  clientId: string,
+  paymentId: string,
+  saleId: string,
+  amount: Prisma.Decimal,
+) {
+  const redeemed = await tx.auditLog.findFirst({
+    where: {
+      organizationId: context.organizationId,
+      entityType: "SalePayment", entityId: paymentId,
+      action: "SALE_VALE_REDEEMED",
+    },
+    select: { id: true },
+  });
+  if (!redeemed) return; // Do not credit a legacy payment never debited by this ledger.
+  const account = await tx.clientValeAccount.findFirst({
+    where: { clientId, organizationId: context.organizationId },
+  });
+  if (!account) throw new PaymentBalanceError("Conta de vale não encontrada para devolução.");
+  const after = account.balance.add(amount);
+  await tx.clientValeMovement.create({
+    data: {
+      organizationId: context.organizationId,
+      clientId, accountId: account.id,
+      amountDelta: amount,
+      balanceBefore: account.balance, balanceAfter: after,
+      note: `Estorno de vale | pedido ${saleId} | pagamento ${paymentId}`,
+      createdByUserId: context.userId,
+    },
+  });
+  await tx.clientValeAccount.update({ where: { id: account.id }, data: { balance: after } });
+  await tx.auditLog.create({
+    data: {
+      organizationId: context.organizationId, userId: context.userId,
+      action: "SALE_VALE_REFUNDED", entityType: "SalePayment", entityId: paymentId,
+      metadata: { saleId, clientId, amount: amount.toFixed(2) },
+    },
+  });
+}

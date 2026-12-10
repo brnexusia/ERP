@@ -4,6 +4,7 @@ import { PermissionDeniedError } from "@/lib/auth/permissions";
 import { clientUpdateSchema } from "@/modules/clients/schema";
 import {
   ClientConflictError,
+  ClientInvalidRepresentativeError,
   ClientNotFoundError,
   getClient,
   updateClient,
@@ -58,6 +59,9 @@ export async function PATCH(request: Request, context: RouteContext) {
     }
     if (error instanceof ClientConflictError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+    if (error instanceof ClientInvalidRepresentativeError) {
+      return NextResponse.json({ error: error.message, field: "representativeId" }, { status: 422 });
     }
     throw error;
   }

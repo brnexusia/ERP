@@ -1,15 +1,17 @@
 "use client";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
 import { FulfillmentPanel } from "@/app/sales/fulfillment-panel";
 import { SaleDeliveryPanel } from "@/app/sales/sale-delivery-panel";
 import { DiscountApprovalPanel } from "@/app/sales/discount-approval-panel";
 import { ChequeReturnsPanel } from "@/app/sales/cheque-returns-panel";
 
-type Stage = "QUOTE" | "ORDER" | "PAID";
+type Stage = "QUOTE" | "ORDER" | "PAID" | "CANCELED";
 type Channel = "WHATSAPP" | "SITE" | "PHYSICAL_STORE";
 type PaymentMethod = "PIX" | "CARD" | "BOLETO" | "CHEQUE" | "CASH" | "VALE";
-type PaymentStatus = "PENDING" | "PAID";
+type PaymentStatus = "PENDING" | "PAID" | "CANCELED" | "REFUNDED";
 
 type Sale = {
   id: string;
@@ -17,9 +19,16 @@ type Sale = {
   channel: Channel;
   totalAmount: string;
   discountAmount: string;
+  promotionDiscountAmount: string;
+  promotionDetails: Array<{
+    promotionId: string; promotionName: string; productId: string;
+    kind: "PRODUCT" | "CATEGORY"; percent: string; discountAmount: string;
+  }>;
   createdAt: string;
   orderedAt: string | null;
   paidAt: string | null;
+  canceledAt: string | null;
+  cancellationReason: string | null;
   clientId: string;
   sellerMembershipId: string;
   representativeId: string | null;
@@ -65,6 +74,7 @@ const stageText: Record<Stage, string> = {
   QUOTE: "Orçamento",
   ORDER: "Pedido",
   PAID: "Pago",
+  CANCELED: "Cancelado",
 };
 const channelText: Record<Channel, string> = {
   WHATSAPP: "WhatsApp",
@@ -102,20 +112,18 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(
-      (typeof payload.error === "string" && payload.error) ||
-      "Não foi possível concluir a operação.",
-    );
+    throw new Error(apiValidationMessage(payload, "Não foi possível concluir a operação."));
   }
   return payload as T;
 }
 
 export function SalesWorkspace({
-  canWrite, canReviewCheques, canManageCheques,
+  canWrite, canReviewCheques, canManageCheques, canCancelPaid,
 }: {
   canWrite: boolean;
   canReviewCheques: boolean;
   canManageCheques: boolean;
+  canCancelPaid: boolean;
 }) {
   const [sales, setSales] = useState<Sale[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
@@ -138,6 +146,8 @@ export function SalesWorkspace({
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("PAID");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const paymentInFlight = useRef(false);
+  const paymentIdempotencyKey = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -246,9 +256,9 @@ export function SalesWorkspace({
     setError(null);
     setNotice(null);
     try {
-      const message = await action();
-      await load();
-      setNotice(message || fallback || "Operação concluída.");
+      const outcome = await persistAndReload(action, load);
+      const message = outcome.result || fallback || "Operação concluída.";
+      setNotice(outcome.refreshError ? message + " " + savedButStaleMessage : message);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha na operação.");
     } finally {
@@ -325,9 +335,30 @@ export function SalesWorkspace({
     });
   }
 
+  async function cancelSale() {
+    if (!selected || !["ORDER", "PAID"].includes(selected.stage)) return;
+    if (selected.stage === "PAID" && !canCancelPaid) {
+      setError("Apenas proprietário ou administrador pode cancelar pedidos quitados.");
+      return;
+    }
+    const reason = window.prompt(
+      "Cancelar o pedido? O estoque será devolvido; parcelas serão canceladas ou estornadas. Informe o motivo (mín. 5 caracteres):",
+    )?.trim();
+    if (!reason) return;
+    if (reason.length < 5) { setError("Informe um motivo de pelo menos 5 caracteres."); return; }
+    const id = selected.id;
+    await runAction(async () => {
+      await requestJson("/api/sales/" + id + "/cancel", {
+        method: "POST", body: JSON.stringify({ reason }),
+      });
+      return "Pedido cancelado. Estoque devolvido e estornos registrados no histórico. Confira os reembolsos financeiros externos e as comissões já pagas.";
+    });
+  }
+
   async function addPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || selected.stage !== "ORDER") return;
+    if (!selected || selected.stage !== "ORDER" || paymentInFlight.current || busy) return;
+    paymentInFlight.current = true;
     const id = selected.id;
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -336,8 +367,11 @@ export function SalesWorkspace({
     const supportsDue = ["BOLETO", "CHEQUE", "VALE"].includes(paymentMethod);
     if (supportsDue && paymentStatus === "PENDING" && !due) {
       setError("Informe o vencimento do pagamento pendente.");
+      paymentInFlight.current = false;
       return;
     }
+    if (!paymentIdempotencyKey.current) paymentIdempotencyKey.current = crypto.randomUUID();
+    try {
     await runAction(async () => {
       const cheque = paymentMethod === "CHEQUE" ? {
         chequeNumber: String(data.get("chequeNumber") ?? "").trim() || null,
@@ -350,15 +384,18 @@ export function SalesWorkspace({
           method: paymentMethod,
           status: paymentStatus,
           amount,
+          idempotencyKey: paymentIdempotencyKey.current,
           ...(supportsDue && due ? { dueDate: new Date(due + "T12:00:00").toISOString() } : {}),
           ...cheque,
         }),
       });
+      paymentIdempotencyKey.current = null;
       form.reset();
       setPaymentMethod("PIX");
       setPaymentStatus("PAID");
       return "Pagamento registrado.";
     });
+    } finally { paymentInFlight.current = false; }
   }
 
   async function settlePayment(paymentId: string) {
@@ -428,7 +465,7 @@ export function SalesWorkspace({
           </label>
         </div>
         <div className="sales-tabs" role="group" aria-label="Filtrar por etapa">
-          {(["ALL", "QUOTE", "ORDER", "PAID"] as Filters[]).map((status) => (
+          {(["ALL", "QUOTE", "ORDER", "PAID", "CANCELED"] as Filters[]).map((status) => (
             <button key={status} type="button"
               className={filter === status ? "sales-tab active" : "sales-tab"}
               aria-pressed={filter === status}
@@ -471,11 +508,15 @@ export function SalesWorkspace({
             </div>
             <div className="sales-detail-actions">
               <span className={"status-chip sales-stage-" + selected.stage.toLowerCase()}>{stageText[selected.stage]}</span>
-              {selected.stage !== "QUOTE" && (
+              {selected.stage !== "QUOTE" && selected.stage !== "CANCELED" && (
                 <a className="secondary-button" href={`/api/sales/${selected.id}/packing-slip`}>
                   Baixar romaneio PDF
                 </a>
               )}
+              {["ORDER", "PAID"].includes(selected.stage) &&
+                (selected.stage === "ORDER" ? canWrite : canCancelPaid) &&
+                <button type="button" className="secondary-button" disabled={busy}
+                  onClick={() => void cancelSale()}>Cancelar pedido</button>}
               <button type="button" className="secondary-button" onClick={() => {setSelectedId(null);setEditQuote(false);}}>Fechar detalhes</button>
             </div>
           </div>
@@ -511,10 +552,35 @@ export function SalesWorkspace({
             </div>
           )}
 
+          {Number(selected.promotionDiscountAmount ?? 0) > 0 && (
+            <div className="erp-panel" aria-label="Descontos promocionais do orçamento">
+              <p className="erp-kicker">Promoções aplicadas automaticamente</p>
+              {selected.promotionDetails?.map((promo) => (
+                <div key={promo.productId} className="sales-promotion-row">
+                  <span>{promo.promotionName} · {promo.percent}% · {
+                    selected.items.find((item) => item.productId === promo.productId)?.productName ?? "Produto"
+                  }</span>
+                  <strong>− {currency(promo.discountAmount)}</strong>
+                </div>
+              ))}
+              <div className="sales-promotion-row">
+                <span>Desconto promocional total</span>
+                <strong>− {currency(selected.promotionDiscountAmount)}</strong>
+              </div>
+              {Number(selected.discountAmount) > 0 &&
+                <div className="sales-promotion-row">
+                  <span>Desconto adicional aprovado</span><strong>− {currency(selected.discountAmount)}</strong>
+                </div>}
+              <div className="sales-promotion-row">
+                <span>Valor final do pedido</span><strong>{currency(selected.totalAmount)}</strong>
+              </div>
+            </div>
+          )}
+
           <DiscountApprovalPanel
             key={selected.id}
             saleId={selected.id}
-            canWrite={canWrite}
+            canWrite={canWrite && selected.stage === "QUOTE"}
             onChanged={load}
             onLockChange={setDiscountLock}
           />
@@ -530,11 +596,15 @@ export function SalesWorkspace({
             </div>
           )}
 
+          {selected.stage === "CANCELED" && <p className="erp-alert warning" role="status">
+            Cancelado em {dateTime(selected.canceledAt)}. Motivo: {selected.cancellationReason ?? "Não informado"}.
+            Estoque e pagamentos foram compensados no ERP; reembolsos externos e comissões já pagas exigem conferência financeira.
+          </p>}
           {selected.stage !== "QUOTE" && (
-            <FulfillmentPanel key={selected.id} saleId={selected.id} items={selected.items} canWrite={canWrite} />
+            <FulfillmentPanel key={selected.id} saleId={selected.id} items={selected.items} canWrite={canWrite && selected.stage !== "CANCELED"} />
           )}
           {selected.stage !== "QUOTE" && (
-            <SaleDeliveryPanel key={selected.id} saleId={selected.id} canWrite={canWrite} />
+            <SaleDeliveryPanel key={selected.id} saleId={selected.id} canWrite={canWrite && selected.stage !== "CANCELED"} />
           )}
 
           {selected.stage !== "QUOTE" && (
@@ -556,7 +626,8 @@ export function SalesWorkspace({
                       <td>{currency(payment.amount)}</td>
                       <td>{dateTime(payment.dueDate)}</td>
                       <td><span className={"status-chip " + (payment.chequeReturn ? "warning" : payment.status === "PAID" ? "success" : "warning")}>
-                        {payment.chequeReturn ? "Devolvido" : payment.status === "PAID" ? "Quitado" : "Pendente"}
+                        {payment.status === "REFUNDED" ? "Estornado" : payment.status === "CANCELED" ? "Cancelado" :
+                           payment.chequeReturn ? "Devolvido" : payment.status === "PAID" ? "Quitado" : "Pendente"}
                       </span></td>
                       <td>{canWrite && selected.stage === "ORDER" && payment.status === "PENDING" &&
                         <button className="table-action" type="button" disabled={busy}
@@ -569,7 +640,7 @@ export function SalesWorkspace({
 
               {canReviewCheques && selected.payments.some((payment) => payment.method === "CHEQUE") && (
                 <ChequeReturnsPanel key={selected.id} saleId={selected.id}
-                  payments={selected.payments} canManage={canManageCheques} onChanged={load} />
+                  payments={selected.payments} canManage={canManageCheques && selected.stage !== "CANCELED"} onChanged={load} />
               )}
 
               {selected.stage === "ORDER" && canWrite && remainingToRegister(selected) > 0 && (
@@ -696,7 +767,8 @@ function QuoteForm({
       </div>
       <div className="sales-quote-footer">
         <button className="secondary-button" type="button" onClick={onAddRow}>+ Adicionar produto</button>
-        <div><span>Total estimado</span><strong>{currency(total)}</strong></div>
+        <div><span>Total bruto estimado</span><strong>{currency(total)}</strong>
+          <small>Promoções válidas são aplicadas automaticamente ao salvar o orçamento.</small></div>
         <button className="primary-button" type="submit" disabled={busy || clients.length === 0 || products.length === 0 || sellers.length === 0}>
           {busy ? "Aguarde..." : submitText}
         </button>
@@ -706,7 +778,7 @@ function QuoteForm({
           Para criar o primeiro orçamento:
           {clients.length === 0 && <> <a href="/clients">cadastre um cliente</a>;</>}
           {sellers.length === 0 && <> peça ao administrador para cadastrar vendedoras em Equipe & Acessos;</>}
-          {products.length === 0 && <> o catálogo precisa conter pelo menos um produto. O cadastro de produtos pertence ao Módulo 3 e permanece bloqueado até liberação.</>}
+          {products.length === 0 && <> <a href="/products">cadastre um produto com estoque no Módulo 3</a>;</>}
         </div>}
     </form>
   );

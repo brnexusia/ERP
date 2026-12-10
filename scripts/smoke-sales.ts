@@ -68,6 +68,7 @@ async function main() {
   let representativeId: string | null = null;
   let secondSaleId: string | null = null;
   let discountSaleId: string | null = null;
+  let thirdSaleId: string | null = null;
   let categoryId: string | null = null;
   let productId: string | null = null;
   let saleId: string | null = null;
@@ -138,6 +139,25 @@ async function main() {
     });
     assert.equal(productResponse.status, 201);
     productId = (await productResponse.json()).product.id;
+    // DECIMAL(14,2) accepts a very large unit price, but quantity × price
+    // must be rejected with a clear business error, never an HTTP 500.
+    await db.product.update({
+      where: { id: productId! },
+      data: { salePrice: "999999999999.99" },
+    });
+    const overflowQuote = await requestJson("/api/sales", cookie, {
+      method: "POST",
+      body: { clientId, channel: "WHATSAPP", items: [{ productId, quantity: "2" }] },
+    });
+    assert.equal(overflowQuote.status, 422, "Preço × quantidade acima da precisão deve retornar 422.");
+    assert.match((await overflowQuote.json()).error, /Produto Comercial Smoke.*quantidade.*preço.*limite/);
+    const invalidQuantity = await requestJson("/api/sales", cookie, {
+      method: "POST",
+      body: { clientId, channel: "WHATSAPP", items: [{ productId, quantity: "999999999999.001" }] },
+    });
+    assert.equal(invalidQuantity.status, 400, "Quantidade que não cabe no banco deve retornar 400.");
+    await db.product.update({ where: { id: productId! }, data: { salePrice: "29.90" } });
+
 
     const quoteResponse = await requestJson("/api/sales", cookie, {
       method: "POST",
@@ -173,6 +193,22 @@ async function main() {
     assert.equal(String(updatedQuote.representativeRate), "4.5");
     assert.equal(updatedQuote.channel, "SITE");
     assert.equal(String(updatedQuote.totalAmount), "89.7");
+    const initialStock = await db.productStock.findFirstOrThrow({ where: { productId: productId! } });
+    assert.equal(initialStock.quantity.toFixed(3), "50.000", "Orçamento não altera estoque.");
+    const oversellQuote = await requestJson(`/api/sales/${saleId}`, cookie, {
+      method: "PATCH", body: { items: [{ productId, quantity: "51" }] },
+    });
+    assert.equal(oversellQuote.status, 200, "Orçamento pode estimar mais que estoque.");
+    const oversellOrder = await requestJson(`/api/sales/${saleId}/order`, cookie, { method: "POST" });
+    assert.equal(oversellOrder.status, 422);
+    const oversellMessage = (await oversellOrder.json()).error as string;
+    assert.match(oversellMessage, /Produto Comercial Smoke.*solicitado 51\.000.*disponível 50\.000/);
+    const unchangedStock = await db.productStock.findFirstOrThrow({ where: { productId: productId! } });
+    assert.equal(unchangedStock.quantity.toFixed(3), "50.000");
+    const restoredQuote = await requestJson(`/api/sales/${saleId}`, cookie, {
+      method: "PATCH", body: { items: [{ productId, quantity: "3" }] },
+    });
+    assert.equal(restoredQuote.status, 200);
 
     const orderResponse = await requestJson(`/api/sales/${saleId}/order`, cookie, { method: "POST" });
     assert.equal(orderResponse.status, 200);
@@ -180,6 +216,12 @@ async function main() {
     assert.equal(order.id, saleId);
     assert.equal(order.stage, "ORDER");
     assert.ok(order.orderedAt);
+    assert.equal((await db.productStock.findFirstOrThrow({ where: { productId: productId! } })).quantity.toFixed(3),
+      "47.000", "Confirmação deve debitar 3 unidades.");
+    assert.equal(await db.auditLog.count({ where: {
+      organizationId: organization.id, action: "SALE_STOCK_DEBIT", entityType: "ProductStock",
+      metadata: { path: ["saleId"], equals: saleId! },
+    } }), 1, "Baixa deve criar exatamente um evento.");
 
     const mutateOrderResponse = await requestJson(`/api/sales/${saleId}`, cookie, {
       method: "PATCH",
@@ -256,6 +298,7 @@ async function main() {
       body: {
         method: "PIX",
         status: "PAID",
+        idempotencyKey: "3d21a604-928f-47fb-9aaa-b23388fd0131",
         amount: "59.70"
       }
     });
@@ -263,6 +306,15 @@ async function main() {
     const partialResult = (await paidPaymentResponse.json()).result;
     assert.equal(partialResult.sale.stage, "ORDER");
     assert.equal(partialResult.payment.dueDate, null, "Pix à vista não deve possuir vencimento.");
+    const replay = await requestJson(`/api/sales/${saleId}/payments`, cookie, {
+      method: "POST",
+      body: { method: "PIX", status: "PAID", amount: "59.70",
+        idempotencyKey: "3d21a604-928f-47fb-9aaa-b23388fd0131" },
+    });
+    assert.equal(replay.status, 201, "Reenvio idêntico deve retornar o mesmo recebimento.");
+    assert.equal((await replay.json()).result.payment.id, partialResult.payment.id,
+      "Idempotência não pode criar um pagamento duplicado.");
+    assert.equal(await db.salePayment.count({ where: { saleId: saleId!, organizationId: organization.id } }), 2);
 
     const overpaymentResponse = await requestJson(`/api/sales/${saleId}/payments`, cookie, {
       method: "POST",
@@ -465,6 +517,65 @@ async function main() {
     assert.equal(auditApprovals, 1, "Aprovação deve ter trilha única de auditoria.");
     console.log("✓ descontos auditados: requisição, rejeição, aprovação, bloqueio, pagamento líquido e duplicação");
 
+    // Full residual receivable is visible even when no installment has been registered.
+    const thirdQuote = await requestJson("/api/sales", cookie, {
+      method: "POST", body: { clientId, channel: "SITE", items: [{ productId, quantity: "1" }] },
+    });
+    assert.equal(thirdQuote.status, 201);
+    thirdSaleId = (await thirdQuote.json()).sale.id;
+    assert.equal((await db.productStock.findFirstOrThrow({ where: { productId: productId! } })).quantity.toFixed(3), "45.000");
+    assert.equal((await requestJson(`/api/sales/${thirdSaleId}/order`, cookie, { method: "POST" })).status, 200);
+    const debtBefore = await requestJson("/api/finance/receivables", cookie);
+    assert.equal(debtBefore.status, 200);
+    const balanceBefore = (await debtBefore.json()).receivables.find(
+      (row: { saleId: string; unallocated?: boolean }) => row.saleId === thirdSaleId && row.unallocated);
+    assert.equal(Number(balanceBefore.amount).toFixed(2), "29.90");
+
+    const installment = await requestJson(`/api/finance/receivables/${thirdSaleId}/installments`, cookie, {
+      method: "POST", body: { method: "BOLETO", status: "PENDING", amount: "10.00",
+        dueDate: "2027-01-15T15:00:00.000Z",
+        idempotencyKey: "dfe0c021-53cf-4cb0-95e6-d7e4ae44d25d" },
+    });
+    assert.equal(installment.status, 201, "Financeiro deve gerar parcela do saldo integral.");
+    const debtAfter = await requestJson("/api/finance/receivables", cookie);
+    const balanceAfter = (await debtAfter.json()).receivables.find(
+      (row: { saleId: string; unallocated?: boolean }) => row.saleId === thirdSaleId && row.unallocated);
+    assert.equal(Number(balanceAfter.amount).toFixed(2), "19.90");
+
+    const stockBeforeCancel = (await db.productStock.findFirstOrThrow({ where: { productId: productId! } })).quantity;
+    const canceledPending = await requestJson(`/api/sales/${thirdSaleId}/cancel`, cookie, {
+      method: "POST", body: { reason: "Cliente desistiu do pedido" },
+    });
+    assert.equal(canceledPending.status, 200);
+    assert.equal((await canceledPending.json()).sale.stage, "CANCELED");
+    const pendingAfter = await db.salePayment.findFirstOrThrow({ where: { saleId: thirdSaleId! } });
+    assert.equal(pendingAfter.status, "CANCELED");
+    assert.equal((await db.productStock.findFirstOrThrow({ where: { productId: productId! } })).quantity.toFixed(3),
+      stockBeforeCancel.add(1).toFixed(3));
+    const reservedCreditAfterCancel = await db.clientCreditAccount.findFirstOrThrow({ where: { clientId: clientId! } });
+    assert.equal(reservedCreditAfterCancel.usedAmount.toFixed(2), "0.00");
+    const doubleCancel = await requestJson(`/api/sales/${thirdSaleId}/cancel`, cookie, {
+      method: "POST", body: { reason: "Tentativa de cancelamento duplicado" },
+    });
+    assert.equal(doubleCancel.status, 422);
+
+    const unprivilegedCancel = await import("../modules/sales/service").then(({ cancelOrder }) =>
+      cancelOrder({ organizationId: organization.id, userId: seller.id, role: "SELLER" },
+        secondSaleId!, "Cancelamento não autorizado")).then(() => false, () => true);
+    assert.equal(unprivilegedCancel, true, "Vendedora não pode cancelar pedido quitado.");
+    const paidCancel = await requestJson(`/api/sales/${secondSaleId}/cancel`, cookie, {
+      method: "POST", body: { reason: "Devolução integral do pedido quitado" },
+    });
+    assert.equal(paidCancel.status, 200);
+    assert.equal((await paidCancel.json()).sale.stage, "CANCELED");
+    assert.equal((await db.salePayment.count({ where: { saleId: secondSaleId!, status: "REFUNDED" } })), 2);
+    assert.equal((await db.clientValeAccount.findFirstOrThrow({ where: { clientId: clientId! } })).balance.toFixed(2),
+      "25.00", "Vale utilizado deve ser reposto exatamente uma vez.");
+    const cashAfter = await requestJson("/api/finance/cash-flow", cookie);
+    assert.equal(cashAfter.status, 200);
+    assert.ok((await cashAfter.json()).cashFlow.entries.some(
+      (entry: { source: string }) => entry.source === "SALE_REFUND"), "Fluxo de caixa deve registrar a saída de estorno.");
+
     const saleCount = await db.sale.count({ where: { id: saleId!, organizationId: organization.id } });
     assert.equal(saleCount, 1, "Orçamento, pedido e pagamento devem permanecer no mesmo registro de venda.");
 
@@ -500,9 +611,9 @@ async function main() {
     if (secondOrganizationId) {
       await db.organization.deleteMany({ where: { id: secondOrganizationId } });
     }
-    if (saleId || secondSaleId || discountSaleId) {
+    if (saleId || secondSaleId || discountSaleId || thirdSaleId) {
       await db.sale.deleteMany({
-        where: { id: { in: [saleId, secondSaleId, discountSaleId].filter((id): id is string => id !== null) } },
+        where: { id: { in: [saleId, secondSaleId, discountSaleId, thirdSaleId].filter((id): id is string => id !== null) } },
       });
     }
     if (productId) await db.product.deleteMany({ where: { id: productId, organizationId: organization.id } });

@@ -1,4 +1,8 @@
-import { reserveClientCredit, releaseClientCredit, redeemClientVale } from "@/modules/sales/payment-ledger";
+import { reserveClientCredit, releaseClientCredit, redeemClientVale, refundClientVale } from "@/modules/sales/payment-ledger";
+import { reverseClosedCommissions } from "@/modules/sales/commission-reversal";
+import { moveSaleStock } from "@/modules/sales/stock-ledger";
+import { applyPercentagePromotions } from "@/modules/promotions/pricing";
+import { getSaleAmountLimitError, MAX_SALE_AMOUNT } from "@/modules/sales/amount-bounds";
 import { PaymentStatus, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { assertPermission, PermissionDeniedError } from "@/lib/auth/permissions";
@@ -149,12 +153,17 @@ async function buildItems(
   }
 
   const byId = new Map(products.map((product) => [product.id, product]));
-  let totalAmount = new Prisma.Decimal(0);
+  let grossAmount = new Prisma.Decimal(0);
   const rows = productIds.map((productId) => {
     const product = byId.get(productId)!;
     const quantity = quantities.get(productId)!;
+    const validation = getSaleAmountLimitError(product.name, quantity, product.salePrice);
+    if (validation) throw new SaleRuleError(validation);
     const lineTotal = product.salePrice.mul(quantity).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-    totalAmount = totalAmount.add(lineTotal);
+    grossAmount = grossAmount.add(lineTotal);
+    if (grossAmount.gt(MAX_SALE_AMOUNT)) {
+      throw new SaleRuleError("Total bruto do orçamento excede o limite monetário do banco (R$ 999.999.999.999,99). Reduza a quantidade ou o preço.");
+    }
     return {
       organizationId,
       productId: product.id,
@@ -166,7 +175,27 @@ async function buildItems(
     };
   });
 
-  return { rows, totalAmount: totalAmount.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP) };
+  const now = new Date();
+  const promotions = await tx.promotionDraft.findMany({
+    where: {
+      organizationId, active: true, kind: { in: ["PRODUCT", "CATEGORY"] },
+      startsAt: { lte: now }, endsAt: { gte: now },
+      OR: [
+        { productId: { in: productIds } },
+        { categoryId: { in: products.map((product) => product.categoryId) } },
+      ],
+    },
+  });
+  const applied = applyPercentagePromotions(rows.map((row) => ({
+    productId: row.productId,
+    categoryId: byId.get(row.productId)!.categoryId,
+    lineTotal: row.lineTotal,
+  })), promotions, now);
+  return {
+    rows, totalAmount: grossAmount.sub(applied.discountAmount),
+    promotionDiscountAmount: applied.discountAmount,
+    promotionDetails: applied.details,
+  };
 }
 
 export async function listSellers(context: ClientAccessContext) {
@@ -247,7 +276,8 @@ export async function createQuote(context: ClientAccessContext, input: SaleCreat
       throw new SaleRuleError("Defina a vendedora responsável antes de criar o orçamento.");
     }
     await getSellerMembership(tx, context.organizationId, sellerMembershipId);
-    const { rows, totalAmount } = await buildItems(tx, context.organizationId, input.items);
+    const { rows, totalAmount, promotionDiscountAmount, promotionDetails } =
+      await buildItems(tx, context.organizationId, input.items);
     const representative = await resolveRepresentative(tx, context,
       input.representativeId === undefined ? client.representativeId : input.representativeId,
       input.representativeRate,
@@ -261,7 +291,7 @@ export async function createQuote(context: ClientAccessContext, input: SaleCreat
         representativeId: representative.representativeId,
         representativeRate: representative.representativeRate,
         channel: input.channel,
-        totalAmount,
+        totalAmount, promotionDiscountAmount, promotionDetails,
         items: { create: rows },
       },
       include: saleInclude(),
@@ -282,6 +312,7 @@ export async function createQuote(context: ClientAccessContext, input: SaleCreat
           negotiatedRateByUserId: input.representativeRate === undefined ? null : context.userId,
           channel: sale.channel,
           totalAmount: sale.totalAmount.toFixed(2),
+          promotionDiscountAmount: sale.promotionDiscountAmount.toFixed(2),
         },
       },
     });
@@ -326,10 +357,14 @@ export async function updateQuote(
       : null;
 
     let totalAmount = current.totalAmount;
+    let promotionDiscountAmount = current.promotionDiscountAmount;
+    let promotionDetails: Prisma.InputJsonValue | undefined;
     let itemUpdate: Prisma.SaleItemUpdateManyWithoutSaleNestedInput | undefined;
     if (input.items) {
       const built = await buildItems(tx, context.organizationId, input.items);
       totalAmount = built.totalAmount;
+      promotionDiscountAmount = built.promotionDiscountAmount;
+      promotionDetails = built.promotionDetails;
       itemUpdate = {
         deleteMany: {},
         create: built.rows,
@@ -343,7 +378,7 @@ export async function updateQuote(
         representativeId: representative ? representative.representativeId : undefined,
         representativeRate: representative ? representative.representativeRate : undefined,
         channel: input.channel,
-        totalAmount,
+        totalAmount, promotionDiscountAmount, promotionDetails,
         items: itemUpdate,
       },
       include: saleInclude(),
@@ -392,6 +427,8 @@ export async function confirmOrder(context: ClientAccessContext, saleId: string)
     }
 
     const seller = await getSellerMembership(tx, context.organizationId, sale.sellerMembershipId);
+    // The quote never touches stock. Confirmation deducts physical quantity atomically.
+    await moveSaleStock(tx, context, sale.id, sale.items, "DEBIT");
     const updated = await tx.sale.update({
       where: { id: sale.id },
       data: {
@@ -443,8 +480,10 @@ export async function addSalePayment(
   context: ClientAccessContext,
   saleId: string,
   input: SalePaymentCreateInput,
+  source: "SALES" | "FINANCE" = "SALES",
 ) {
-  assertPermission(context.role, "sales:write");
+  if (source === "FINANCE") assertPermission(context.role, "finance:write");
+  else assertPermission(context.role, "sales:write");
 
   return runSerializable(async (tx) => {
     const sale = await tx.sale.findFirst({
@@ -452,6 +491,19 @@ export async function addSalePayment(
       include: { payments: true },
     });
     if (!sale) throw new SaleNotFoundError();
+    if (input.idempotencyKey) {
+      const previous = await tx.salePayment.findFirst({
+        where: { organizationId: context.organizationId, saleId, idempotencyKey: input.idempotencyKey },
+      });
+      if (previous) {
+        if (previous.method !== input.method || !previous.amount.eq(input.amount)) {
+          throw new SaleRuleError("Chave de idempotência reutilizada com dados diferentes.");
+        }
+        return { payment: previous, sale: await tx.sale.findUniqueOrThrow({
+          where: { id: sale.id }, include: saleInclude(),
+        }) };
+      }
+    }
     if (sale.stage !== "ORDER") {
       throw new SaleRuleError("Pagamentos só podem ser registrados em pedidos ainda não quitados.");
     }
@@ -469,6 +521,7 @@ export async function addSalePayment(
       data: {
         organizationId: context.organizationId,
         saleId: sale.id,
+        idempotencyKey: input.idempotencyKey ?? null,
         method: input.method,
         status: input.status,
         amount,
@@ -571,6 +624,82 @@ export async function updateSalePayment(
     });
 
     return { payment, sale: updatedSale };
+  });
+}
+
+/**
+ * ADMIN/OWNER authorization for paid orders is evaluated before mutating anything.
+ * The order, inventory, credit/vale movements, payment statuses, and commission
+ * reversals commit atomically. Cancellation is non-repeatable.
+ */
+export async function cancelOrder(
+  context: ClientAccessContext,
+  saleId: string,
+  reason: string,
+) {
+  assertPermission(context.role, "sales:write");
+  return runSerializable(async (tx) => {
+    const sale = await tx.sale.findFirst({
+      where: { id: saleId, organizationId: context.organizationId },
+      include: { items: true, payments: true },
+    });
+    if (!sale) throw new SaleNotFoundError();
+    if (sale.stage === "CANCELED") {
+      throw new SaleRuleError("Este pedido já foi cancelado. Nenhum estorno foi repetido.");
+    }
+    if (sale.stage === "QUOTE") {
+      throw new SaleRuleError("Esta operação cancela pedidos confirmados, não orçamentos.");
+    }
+    if (sale.payments.some((payment) => payment.status === "PAID") &&
+        !["OWNER", "ADMIN"].includes(context.role)) {
+      throw new PermissionDeniedError("organization:manage");
+    }
+
+    await moveSaleStock(tx, context, sale.id, sale.items, "RESTORE");
+    const canceledAt = new Date();
+    for (const payment of sale.payments) {
+      if (payment.status === "PENDING") {
+        await releaseClientCredit(
+          tx, context, sale.clientId, payment.id, sale.id, payment.method, payment.amount,
+        );
+        await tx.salePayment.update({ where: { id: payment.id }, data: { status: "CANCELED" } });
+      } else if (payment.status === "PAID") {
+        if (payment.method === "VALE") {
+          await refundClientVale(tx, context, sale.clientId, payment.id, sale.id, payment.amount);
+        }
+        await tx.salePayment.update({
+          where: { id: payment.id }, data: { status: "REFUNDED", refundedAt: canceledAt },
+        });
+      }
+    }
+
+    // Previews exclude CANCELED orders by stage. Closed/paid commissions are
+    // preserved as historical records, with explicit reversal or clawback logs.
+    await reverseClosedCommissions(tx, context, sale, canceledAt);
+
+    const canceled = await tx.sale.update({
+      where: { id: sale.id },
+      data: {
+        stage: "CANCELED",
+        canceledAt, canceledByUserId: context.userId,
+        cancellationReason: reason,
+      },
+      include: saleInclude(),
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId: context.organizationId, userId: context.userId,
+        action: "SALE_ORDER_CANCEL", entityType: "Sale", entityId: sale.id,
+        metadata: {
+          beforeStage: sale.stage, reason, canceledAt: canceledAt.toISOString(),
+          restoredStock: sale.items.map((item) => ({
+            productId: item.productId, quantity: item.quantity.toFixed(3),
+          })),
+          paymentIds: sale.payments.map((payment) => payment.id),
+        },
+      },
+    });
+    return canceled;
   });
 }
 

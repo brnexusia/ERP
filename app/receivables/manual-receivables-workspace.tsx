@@ -1,6 +1,8 @@
 "use client";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
 
 type Client = { id: string; name: string; document: string };
 type Receipt = {
@@ -29,7 +31,7 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "Não foi possível concluir a operação.");
+  if (!response.ok) throw new Error(apiValidationMessage(result, "Não foi possível concluir a operação."));
   return result as T;
 }
 
@@ -88,20 +90,23 @@ export function ManualReceivablesWorkspace({ canWrite }: { canWrite: boolean }) 
     if (!dateValue) return;
     setBusy(true); setError(null); setNotice(null);
     try {
-      await fetchJson("/api/finance/manual-receivables", {
-        method: "POST",
-        body: JSON.stringify({
-          clientId: String(fields.get("clientId") ?? ""),
-          sourceReference: String(fields.get("sourceReference") ?? ""),
-          description: String(fields.get("description") ?? ""),
-          amount: String(fields.get("amount") ?? ""),
-          dueDate: new Date(dateValue + "T12:00:00").toISOString(),
+      const result = await persistAndReload(
+        () => fetchJson("/api/finance/manual-receivables", {
+          method: "POST",
+          body: JSON.stringify({
+            clientId: String(fields.get("clientId") ?? ""),
+            sourceReference: String(fields.get("sourceReference") ?? ""),
+            description: String(fields.get("description") ?? ""),
+            amount: String(fields.get("amount") ?? ""),
+            dueDate: new Date(dateValue + "T12:00:00").toISOString(),
+          }),
         }),
-      });
-      await refresh();
+        refresh,
+      );
       form.reset();
       setShowCreate(false);
-      setNotice("Cobrança cadastrada. Ela não gera nova venda ou entrada de caixa.");
+      const message = "Cobrança cadastrada. Ela não gera nova venda ou entrada de caixa.";
+      setNotice(result.refreshError ? message + " " + savedButStaleMessage : message);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Erro ao cadastrar cobrança.");
     } finally { setBusy(false); }
@@ -117,20 +122,23 @@ export function ManualReceivablesWorkspace({ canWrite }: { canWrite: boolean }) 
     setBusy(true); setError(null); setNotice(null);
     if (!token.current[debt.id]) token.current[debt.id] = crypto.randomUUID();
     try {
-      await fetchJson(`/api/finance/manual-receivables/${debt.id}/receipts`, {
-        method: "POST",
-        body: JSON.stringify({
-          method: String(fields.get("method") ?? ""),
-          amount: String(fields.get("amount") ?? ""),
-          receivedAt: new Date(receivedAt).toISOString(),
-          note: String(fields.get("note") ?? "") || null,
-          idempotencyKey: token.current[debt.id],
-        }),
-      });
-      delete token.current[debt.id];
-      await refresh();
+      const outcome = await persistAndReload(async () => {
+        await fetchJson(`/api/finance/manual-receivables/${debt.id}/receipts`, {
+          method: "POST",
+          body: JSON.stringify({
+            method: String(fields.get("method") ?? ""),
+            amount: String(fields.get("amount") ?? ""),
+            receivedAt: new Date(receivedAt).toISOString(),
+            note: String(fields.get("note") ?? "") || null,
+            idempotencyKey: token.current[debt.id],
+          }),
+        });
+        // A successful POST must not be repeated, even if refreshing subsequently fails.
+        delete token.current[debt.id];
+      }, refresh);
       form.reset();
-      setNotice("Recebimento registrado. O saldo da cobrança foi atualizado.");
+      const message = "Recebimento registrado. O saldo da cobrança foi atualizado.";
+      setNotice(outcome.refreshError ? message + " " + savedButStaleMessage : message);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Erro ao registrar recebimento.");
     } finally { setBusy(false); }

@@ -4,6 +4,7 @@ import { PermissionDeniedError } from "@/lib/auth/permissions";
 import { clientCreateSchema } from "@/modules/clients/schema";
 import {
   ClientConflictError,
+  ClientInvalidRepresentativeError,
   createClient,
   listClients,
 } from "@/modules/clients/service";
@@ -45,6 +46,9 @@ export async function POST(request: Request) {
     }
     if (error instanceof ClientConflictError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+    if (error instanceof ClientInvalidRepresentativeError) {
+      return NextResponse.json({ error: error.message, field: "representativeId" }, { status: 422 });
     }
     throw error;
   }
