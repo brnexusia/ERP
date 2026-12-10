@@ -11,7 +11,8 @@ O operador pode cadastrar `provider`, `key`, `displayName`, marcar o registro co
 - A regra protege chaves estruturais como `apiKey`, `authorization`, `password`, `accessToken`, `refresh_token`, `clientSecret` e equivalentes; ela não verifica se alguém colocou acidentalmente um segredo em um campo semanticamente neutro. O contrato precisa usar segredo em cofre dedicado.
 - A conexão **não acontece pelo cadastro**. O registro habilitado sem conexão comprovada permanece `DISCONNECTED`.
 - Provedores ainda exigem endpoints, credenciais reais, URLs e contratos de eventos. Nenhuma simulação de chamada a VaxChat/VaxLab/ShopVax/GoPage/WhatsApp/gateway/e-commerce substitui integração real.
-- O estado de conexão registrado pelo runtime não certifica funcionamento atual sem healthcheck de provedor.
+- A API sanitiza até estados antigos `CONNECTED`: todos os registros sem verificação real são retornados como `DISCONNECTED`, acompanhados por `verificationStatus` (`CONFIGURED_UNTESTED`, `NOT_CONNECTED` ou `DISABLED`), `testedAt: null` e `executesActions: false`.
+- Não existe procedimento de teste de conexão nesta versão; nenhuma integração envia mensagens, trata webhooks, sincroniza pedidos ou cobra pagamentos.
 
 ### Aceite
 
