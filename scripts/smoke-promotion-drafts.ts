@@ -191,6 +191,22 @@ async function main() {
     assert.equal(promoted.promotionDetails.length, 1, "Uma regra por linha, sem acumular.");
     assert.equal(promoted.promotionDetails[0].promotionId, productRule.id,
       "Regra do produto deve ter prioridade sobre a de categoria.");
+    // Existing manager-approved negotiation discounts must remain available
+    // and apply to the already-promoted net amount, never the gross catalog price.
+    const requestedExtra = await json("/api/sales/" + promoted.id + "/discounts", cookie, "POST", {
+      percent: "10", reason: "Desconto adicional aprovado sobre valor promocional",
+    });
+    assert.equal(requestedExtra.status, 201);
+    const requestedExtraId = (await requestedExtra.json()).discount.id;
+    const approveExtra = await json(
+      "/api/sales/" + promoted.id + "/discounts/" + requestedExtraId + "/decision", cookie,
+      "POST", { decision: "APPROVE" },
+    );
+    assert.equal(approveExtra.status, 200);
+    const withExtra = await db.sale.findUniqueOrThrow({ where: { id: promoted.id } });
+    assert.equal(withExtra.promotionDiscountAmount.toFixed(2), "4.00");
+    assert.equal(withExtra.discountAmount.toFixed(2), "1.60");
+    assert.equal(withExtra.totalAmount.toFixed(2), "14.40");
     const disableProduct = await json("/api/promotions/" + productRule.id, cookie, "PATCH", {
       active: false,
     });
@@ -205,7 +221,7 @@ async function main() {
     const fullPrice = await newQuote();
     assert.equal(Number(fullPrice.totalAmount).toFixed(2), "20.00");
     const priorSale = await db.sale.findUniqueOrThrow({ where: { id: promoted.id } });
-    assert.equal(priorSale.totalAmount.toFixed(2), "16.00",
+    assert.equal(priorSale.totalAmount.toFixed(2), "14.40",
       "Promoção desativada não pode alterar orçamento já emitido.");
     const noProgressive = await json("/api/promotions/" + draftIds[2], cookie, "PATCH", {
       active: true,
