@@ -32,11 +32,34 @@ const detail = {
 export async function listCommissionClosings(context: ClientAccessContext, month: string) {
   readAllowed(context);
   parseCommissionMonth(month);
-  return db.commissionClosing.findMany({
+  const closings = await db.commissionClosing.findMany({
     where: { organizationId: context.organizationId, month },
     include: detail,
     orderBy: [{ kind: "asc" }, { beneficiaryName: "asc" }, { approvedAt: "asc" }],
   });
+  if (!closings.length) return [];
+  const recoveries = await db.auditLog.findMany({
+    where: {
+      organizationId: context.organizationId,
+      action: "SALE_COMMISSION_CLAWBACK_DUE",
+      entityType: "CommissionClosing",
+      entityId: { in: closings.map((item) => item.id) },
+    },
+    select: { entityId: true, metadata: true },
+  });
+  const amounts = new Map<string, Prisma.Decimal>();
+  for (const recovery of recoveries) {
+    if (!recovery.entityId || !recovery.metadata ||
+        typeof recovery.metadata !== "object" || Array.isArray(recovery.metadata)) continue;
+    const value = (recovery.metadata as Prisma.JsonObject).amount;
+    if (typeof value !== "string") continue;
+    const previous = amounts.get(recovery.entityId) ?? zero();
+    amounts.set(recovery.entityId, previous.add(new Prisma.Decimal(value)));
+  }
+  return closings.map((closing) => ({
+    ...closing,
+    recoveryDue: amounts.get(closing.id) ?? zero(),
+  }));
 }
 async function serializable<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   let last: unknown;

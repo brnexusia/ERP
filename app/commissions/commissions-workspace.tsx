@@ -78,7 +78,8 @@ type Closing = {
   approvedAt: string;
   approvedBy: { name: string };
   payableId: string;
-  payable: { status: "PENDING" | "PAID"; paidAt: string | null; amount: string };
+  payable: { status: "PENDING" | "PAID" | "CANCELED"; paidAt: string | null; amount: string };
+  recoveryDue?: string;
   adjustments: Array<{ id: string }>;
 };
 export function CommissionsWorkspace({
@@ -185,10 +186,14 @@ export function CommissionsWorkspace({
     if (closing) return (
       <div className="commission-closing-actions">
         <span className={"status-chip " + (closing.payable.status === "PAID" ? "success" : "warning")}>
-          {closing.payable.status === "PAID" ? "Pago" : "A pagar"}
+          {closing.payable.status === "PAID" ? "Pago" : closing.payable.status === "CANCELED" ? "Cancelado" : "A pagar"}
         </span>
         <small title={`Aprovado por ${closing.approvedBy.name}`}>Aprovado: {closing.approvedBy.name}</small>
         <strong className="commission-current-payable">{money(closing.payable.amount)}</strong>
+        {Number(closing.recoveryDue ?? 0) > 0 && <span className="status-chip warning">
+          {money(closing.recoveryDue)} a recuperar de comissão já paga
+        </span>}
+        {closing.payable.status === "CANCELED" && <small>Comissão anulada pelo cancelamento de pedido.</small>}
         {closing.adjustments.length > 0 && <span className="status-chip warning">Correção pendente</span>}
         <button className="secondary-button" type="button"
           onClick={() => setCorrectionClosingId((old) => old === closing.id ? null : closing.id)}>

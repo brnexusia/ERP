@@ -46,9 +46,11 @@ export async function reverseClosedCommissions(
     // Never subtract more than remains. Closing can contain previous cancellations.
     amount = Prisma.Decimal.min(amount, closing.amount);
     const paid = closing.payable.status === "PAID" || closing.payable.reconciliations.length > 0;
+    // Net recognized commission is reduced in both cases. Already-settled
+    // payables remain immutable proof of cash previously paid.
+    const next = closing.amount.sub(amount);
+    await tx.commissionClosing.update({ where: { id: closing.id }, data: { amount: next } });
     if (!paid) {
-      const next = closing.amount.sub(amount);
-      await tx.commissionClosing.update({ where: { id: closing.id }, data: { amount: next } });
       await tx.accountPayable.update({
         where: { id: closing.payableId },
         data: { amount: closing.payable.amount.sub(amount),

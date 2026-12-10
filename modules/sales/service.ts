@@ -617,7 +617,8 @@ export async function cancelOrder(
     if (sale.stage === "QUOTE") {
       throw new SaleRuleError("Esta operação cancela pedidos confirmados, não orçamentos.");
     }
-    if (sale.stage === "PAID" && !["OWNER", "ADMIN"].includes(context.role)) {
+    if (sale.payments.some((payment) => payment.status === "PAID") &&
+        !["OWNER", "ADMIN"].includes(context.role)) {
       throw new PermissionDeniedError("organization:manage");
     }
 
