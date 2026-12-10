@@ -353,7 +353,7 @@ export async function updateProductStock(
       data: {
         organizationId: context.organizationId,
         userId: context.userId,
-        action: { in: ["PRODUCT_STOCK_UPDATE", "SALE_STOCK_DEBIT", "SALE_STOCK_RESTORE"] },
+        action: "PRODUCT_STOCK_UPDATE",
         entityType: "ProductStock",
         entityId: stock.id,
         metadata: {
@@ -415,7 +415,7 @@ export async function listProductStockHistory(context: ProductAccessContext, pro
       organizationId: context.organizationId,
       entityType: "ProductStock",
       entityId: stock.id,
-      action: "PRODUCT_STOCK_UPDATE",
+      action: { in: ["PRODUCT_STOCK_UPDATE", "SALE_STOCK_DEBIT", "SALE_STOCK_RESTORE"] },
     },
     include: { user: { select: { name: true } } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
