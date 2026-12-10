@@ -556,22 +556,22 @@ export function SalesWorkspace({
             <div className="erp-panel" aria-label="Descontos promocionais do orçamento">
               <p className="erp-kicker">Promoções aplicadas automaticamente</p>
               {selected.promotionDetails?.map((promo) => (
-                <div key={promo.productId} className="sales-payment-summary">
+                <div key={promo.productId} className="sales-promotion-row">
                   <span>{promo.promotionName} · {promo.percent}% · {
                     selected.items.find((item) => item.productId === promo.productId)?.productName ?? "Produto"
                   }</span>
                   <strong>− {currency(promo.discountAmount)}</strong>
                 </div>
               ))}
-              <div className="sales-payment-summary">
+              <div className="sales-promotion-row">
                 <span>Desconto promocional total</span>
                 <strong>− {currency(selected.promotionDiscountAmount)}</strong>
               </div>
               {Number(selected.discountAmount) > 0 &&
-                <div className="sales-payment-summary">
+                <div className="sales-promotion-row">
                   <span>Desconto adicional aprovado</span><strong>− {currency(selected.discountAmount)}</strong>
                 </div>}
-              <div className="sales-payment-summary">
+              <div className="sales-promotion-row">
                 <span>Valor final do pedido</span><strong>{currency(selected.totalAmount)}</strong>
               </div>
             </div>
@@ -612,7 +612,7 @@ export function SalesWorkspace({
               <div className="panel-heading">
                 <div><p className="erp-kicker">Financeiro comercial</p><h2>Pagamentos</h2></div>
               </div>
-              <div className="sales-payment-summary">
+              <div className="sales-promotion-row">
                 <div><span>Valor total</span><strong>{currency(selected.totalAmount)}</strong></div>
                 <div><span>Quitado</span><strong>{currency(paidTotal(selected))}</strong></div>
                 <div><span>Restante a registrar</span><strong>{currency(remainingToRegister(selected))}</strong></div>

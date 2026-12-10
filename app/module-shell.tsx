@@ -152,7 +152,7 @@ export function ModuleShell({
             </span>
           ))}
           {hasPermission(role, "organization:manage") && (isModuleReleased(4) ? (
-            <Link className={active === "promotions" ? "active" : ""} href="/promotions"><NavIcon kind="sales" /><span>Promoções · rascunhos</span><b>04</b></Link>
+            <Link className={active === "promotions" ? "active" : ""} href="/promotions"><NavIcon kind="sales" /><span>Promoções</span><b>04</b></Link>
           ) : (
             <span className="erp-nav-disabled" aria-disabled="true" title="Módulo 4 bloqueado até liberação">
               <NavIcon kind="sales" /><span>Promoções</span><b>🔒 04</b>
