@@ -85,6 +85,9 @@ jobs:
       - name: Verify closed commission reversals
         run: pnpm test:commission-cancel-unit
 
+      - name: Verify deterministic promotion pricing
+        run: pnpm test:promotion-engine-unit
+
       - name: Typecheck
         run: pnpm typecheck
 
