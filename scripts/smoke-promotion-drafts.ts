@@ -33,13 +33,18 @@ async function main() {
   let secondCategoryId: string | null = null;
   let secondDraftId: string | null = null;
   let sellerId: string | null = null;
+  let customerId: string | null = null;
+  const saleIds: string[] = [];
   const draftIds: string[] = [];
   try {
     const an = await fetch(base + "/promotions", { redirect: "manual" });
     assert.ok([302, 303, 307, 308].includes(an.status));
     const panel = await json("/promotions", cookie);
     assert.equal(panel.status, 200);
-    assert.match(await panel.text(), /Somente rascunhos/);
+    const html = await panel.text();
+    assert.match(html, /Desconto percentual autom/);
+    assert.ok(!html.includes('<option value="PROGRESSIVE_VALUE"'),
+      "Progressivas não podem estar disponíveis para criação operacional.");
 
     const sellerEmail = `promotion-seller-${stamp}@example.test`;
     const sellerPassword = "test-not-real-secret-ci-2026";
@@ -91,7 +96,7 @@ async function main() {
     const records = await json("/api/promotions", cookie);
     assert.equal(records.status, 200);
     const listing = await records.json();
-    assert.equal(listing.pricingEngine, "NOT_DEFINED");
+    assert.equal(listing.pricingEngine, "PERCENT_PRODUCT_CATEGORY");
     assert.ok(draftIds.every((id) => listing.drafts.some((p: { id: string }) => p.id === id)));
     assert.equal(await db.sale.count({ where: { organizationId: org.id } }), saleCountBefore,
       "Cadastrar rascunho não cria ou altera venda.");
@@ -103,7 +108,8 @@ async function main() {
     })).status, 403, "Vendedora não pode criar rascunhos.");
 
     assert.equal((await json("/api/promotions", cookie, "POST", {
-      name: "Preço não aprovado", kind: "PRODUCT", productId, discountPercent: 10,
+      name: "Ativação incompleta", kind: "PRODUCT", productId,
+      discountPercent: "10", active: true,
     })).status, 400, "API não aceita percentual sem regra aprovada.");
     assert.equal((await json("/api/promotions", cookie, "POST", {
       name: "Categoria inválida", kind: "CATEGORY", categoryId: "cdoesnotexist123456789",
@@ -140,6 +146,80 @@ async function main() {
     assert.equal((await json("/api/promotions", cookie, "POST", {
       name: "Cross-tenant", kind: "CATEGORY", categoryId: secondCategoryId,
     })).status, 404);
+    const start = new Date(Date.now() - 86_400_000).toISOString();
+    const end = new Date(Date.now() + 86_400_000).toISOString();
+    const categoryPromo = await json("/api/promotions", cookie, "POST", {
+      name: "Categoria 10%", kind: "CATEGORY", categoryId,
+      discountPercent: "10", startsAt: start, endsAt: end, active: true,
+    });
+    assert.equal(categoryPromo.status, 201, "Promoção de categoria deve ser cadastrada e ativada.");
+    const categoryRule = (await categoryPromo.json()).draft;
+    draftIds.push(categoryRule.id);
+    const productPromo = await json("/api/promotions", cookie, "POST", {
+      name: "Produto 20%", kind: "PRODUCT", productId,
+      discountPercent: "20", startsAt: start, endsAt: end, active: true,
+    });
+    assert.equal(productPromo.status, 201);
+    const productRule = (await productPromo.json()).draft;
+    draftIds.push(productRule.id);
+    const membership = await db.membership.findFirstOrThrow({
+      where: { organizationId: org.id, userId: sellerId! },
+    });
+    const createClient = await json("/api/clients", cookie, "POST", {
+      name: "Cliente Promoções Smoke", document: "529.982.247-25",
+      whatsapp: "55 71 96666-2222", email: "promotions-smoke@example.test",
+      address: {
+        postalCode: "44470-000", street: "Rua teste promoções", number: "3",
+        district: "Centro", city: "Vera Cruz", state: "BA", country: "BR",
+      },
+    });
+    assert.equal(createClient.status, 201, "Criar cliente para o orçamento promocional.");
+    customerId = (await createClient.json()).client.id;
+    async function newQuote() {
+      const response = await json("/api/sales", cookie, "POST", {
+        clientId: customerId, sellerMembershipId: membership.id, channel: "WHATSAPP",
+        items: [{ productId, quantity: "2" }],
+      });
+      assert.equal(response.status, 201, "Venda com promoção deve ser criada.");
+      const sale = (await response.json()).sale;
+      saleIds.push(sale.id);
+      return sale;
+    }
+    const promoted = await newQuote();
+    assert.equal(Number(promoted.promotionDiscountAmount).toFixed(2), "4.00");
+    assert.equal(Number(promoted.totalAmount).toFixed(2), "16.00");
+    assert.equal(promoted.promotionDetails.length, 1, "Uma regra por linha, sem acumular.");
+    assert.equal(promoted.promotionDetails[0].promotionId, productRule.id,
+      "Regra do produto deve ter prioridade sobre a de categoria.");
+    const disableProduct = await json("/api/promotions/" + productRule.id, cookie, "PATCH", {
+      active: false,
+    });
+    assert.equal(disableProduct.status, 200);
+    const byCategory = await newQuote();
+    assert.equal(Number(byCategory.totalAmount).toFixed(2), "18.00");
+    assert.equal(byCategory.promotionDetails[0].promotionId, categoryRule.id);
+    const disableCategory = await json("/api/promotions/" + categoryRule.id, cookie, "PATCH", {
+      active: false,
+    });
+    assert.equal(disableCategory.status, 200);
+    const fullPrice = await newQuote();
+    assert.equal(Number(fullPrice.totalAmount).toFixed(2), "20.00");
+    const priorSale = await db.sale.findUniqueOrThrow({ where: { id: promoted.id } });
+    assert.equal(priorSale.totalAmount.toFixed(2), "16.00",
+      "Promoção desativada não pode alterar orçamento já emitido.");
+    const noProgressive = await json("/api/promotions/" + draftIds[2], cookie, "PATCH", {
+      active: true,
+    });
+    assert.equal(noProgressive.status, 422, "Rascunho progressivo não pode ser ativado.");
+    assert.equal((await json("/api/promotions/" + productRule.id, sellerCookie, "PATCH", {
+      active: true,
+    })).status, 403);
+    assert.equal((await json("/api/promotions/" + secondDraftId, cookie, "PATCH", {
+      active: true,
+    })).status, 404);
+    assert.equal((await db.product.findUniqueOrThrow({ where: { id: productId! } })).salePrice.toFixed(2),
+      "10.00", "Desconto jamais altera preço base do catálogo.");
+
     await assert.rejects(() => db.promotionDraft.create({
       data: {
         organizationId: org.id, createdByUserId: owner.id,
@@ -150,10 +230,14 @@ async function main() {
     const deleted = await json(`/api/promotions/${draftIds[0]}`, cookie, "DELETE");
     assert.equal(deleted.status, 200);
     assert.equal((await json(`/api/promotions/${draftIds[0]}`, cookie, "DELETE")).status, 404);
-    console.log("✓ Tipos de rascunhos de promoções, sem regras de preço presumidas");
+    console.log("✓ Rascunhos legados preservados, progressivos não ativáveis");
+    console.log("✓ Regra de produto > categoria, desconto separado e vigência persistida");
+    console.log("✓ Orçamentos existentes não reprecificados após desativação");
     console.log("✓ Permissionamento, auditoria, isolamento API/PostgreSQL e exclusão idempotente por 404");
-    console.log("✓ Nenhum efeito em vendas ou desconto de preço");
+    console.log("✓ Preço de tabela preservado e vendas novas precificadas com promoções ativas");
   } finally {
+    if (saleIds.length) await db.sale.deleteMany({ where: { id: { in: saleIds } } });
+    if (customerId) await db.client.deleteMany({ where: { id: customerId, organizationId: org.id } });
     await db.promotionDraft.deleteMany({ where: { organizationId: org.id, id: { in: draftIds } } });
     if (productId) await db.product.deleteMany({ where: { id: productId, organizationId: org.id } });
     if (categoryId) await db.productCategory.deleteMany({ where: { id: categoryId, organizationId: org.id } });
