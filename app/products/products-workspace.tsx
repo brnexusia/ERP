@@ -3,6 +3,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import styles from "./products.module.css";
+import { InlineCategoryControls } from "./inline-category-controls";
 import { StockHistory } from "./stock-history";
 
 type Category = {
@@ -58,19 +59,19 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 function attributesObject(raw: string): Record<string, string | number | boolean> | undefined {
-  if (!raw.trim()) return undefined;
-  let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { throw new Error("Atributos devem ser um objeto JSON válido."); }
-  if (typeof parsed !== "object" || !parsed || Array.isArray(parsed)) {
-    throw new Error("Atributos devem ser um objeto JSON com valores simples.");
-  }
-  for (const value of Object.values(parsed)) {
-    if (!["string", "number", "boolean"].includes(typeof value) ||
-        (typeof value === "number" && !Number.isFinite(value))) {
-      throw new Error("Atributos permitem somente texto, números e verdadeiro/falso.");
+  const value = raw.trim();
+  if (!value) return undefined;
+  if (!value.startsWith("{")) return { "Características": value };
+  try {
+    const obj: unknown = JSON.parse(value);
+    if (obj && typeof obj === "object" && !Array.isArray(obj) &&
+        Object.keys(obj).every((key) => key.trim() && key.length <= 120) &&
+        Object.values(obj).every((v) => ["string", "number", "boolean"].includes(typeof v) &&
+          (typeof v !== "number" || Number.isFinite(v)))) {
+      return obj as Record<string, string | number | boolean>;
     }
-  }
-  return parsed as Record<string, string | number | boolean>;
+  } catch { /* Retain user input if text contains braces. */ }
+  return { "Características": value };
 }
 
 export function ProductsWorkspace({ canWrite, initialProductId }: { canWrite: boolean; initialProductId?: string | null }) {
@@ -143,7 +144,9 @@ export function ProductsWorkspace({ canWrite, initialProductId }: { canWrite: bo
       categoryId: item.categoryId, subcategoryId: item.subcategoryId ?? "",
       brandManufacturer: item.brandManufacturer, description: item.description,
       technicalAttributes: item.technicalAttributes && typeof item.technicalAttributes === "object"
-        ? JSON.stringify(item.technicalAttributes, null, 2) : "",
+        ? (() => { const obj = item.technicalAttributes as Record<string, unknown>;
+            return Object.keys(obj).length === 1 && typeof obj.Características === "string"
+              ? obj.Características : JSON.stringify(obj, null, 2); })() : "",
       costPrice: item.costPrice ?? "", salePrice: item.salePrice, unitMeasure: item.unitMeasure,
       quantity: String(item.stock?.quantity ?? "0"),
       minimum: String(item.stock?.minimum ?? "0"),
@@ -334,14 +337,19 @@ export function ProductsWorkspace({ canWrite, initialProductId }: { canWrite: bo
           <label>Nome *<input required maxLength={200} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
           <label>SKU *<input required maxLength={120} value={form.sku} onChange={(event) => update("sku", event.target.value)} /></label>
           <label>Código de barras<input maxLength={120} value={form.barcode} onChange={(event) => update("barcode", event.target.value)} /></label>
-          <label>Marca / fabricante *<input required maxLength={200} value={form.brandManufacturer} onChange={(event) => update("brandManufacturer", event.target.value)} /></label>
+          <label>Marca / fabricante (opcional)<input maxLength={200} value={form.brandManufacturer} onChange={(event) => update("brandManufacturer", event.target.value)} /></label>
           <label>Categoria *<select required value={form.categoryId} onChange={(event) => update("categoryId", event.target.value)}>
             <option value="">Selecione</option>{categories.map((cat) => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
           </select></label>
           <label>Subcategoria<select value={form.subcategoryId} onChange={(event) => update("subcategoryId", event.target.value)}>
             <option value="">Sem subcategoria</option>{variants.map((cat) => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
           </select></label>
-          <label>Preço de custo (R$) *<input required inputMode="decimal" value={form.costPrice} onChange={(event) => update("costPrice", event.target.value)} /></label>
+          <InlineCategoryControls categoryId={form.categoryId} onCreated={(id, child) => {
+             void reload();
+             setForm((current) => child ? { ...current, subcategoryId: id }
+               : { ...current, categoryId: id, subcategoryId: "" });
+           }} />
+           <label>Preço de custo (R$) *<input required inputMode="decimal" value={form.costPrice} onChange={(event) => update("costPrice", event.target.value)} /></label>
           <label>Preço de venda (R$) *<input required inputMode="decimal" value={form.salePrice} onChange={(event) => update("salePrice", event.target.value)} /></label>
           <label>Unidade de medida *<input required maxLength={40} value={form.unitMeasure} onChange={(event) => update("unitMeasure", event.target.value)} /></label>
           {mode === "create" && <>
@@ -350,7 +358,7 @@ export function ProductsWorkspace({ canWrite, initialProductId }: { canWrite: bo
             <label>Estoque máximo *<input required inputMode="decimal" value={form.maximum} onChange={(event) => update("maximum", event.target.value)} /></label>
           </>}
           <label className={styles.wide}>Descrição *<textarea required rows={3} maxLength={10000} value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
-          <label className={styles.wide}>Atributos técnicos (JSON opcional)<textarea rows={3} value={form.technicalAttributes} onChange={(event) => update("technicalAttributes", event.target.value)} placeholder='{"material":"metal","antialergico":true}' /></label>
+          <label className={styles.wide}>Características (texto livre ou JSON, opcional)<textarea rows={3} value={form.technicalAttributes} onChange={(event) => update("technicalAttributes", event.target.value)} placeholder='Ex.: folheado, antialérgico, cores e tamanhos' /></label>
           <div className={styles.actions}><button type="button" className="secondary-button" onClick={() => setMode(null)}>Cancelar</button>
             <button type="submit" className="primary-button" disabled={busy}>{busy ? "Salvando..." : "Salvar produto"}</button></div>
         </form>

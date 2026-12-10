@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 type Segment = { id: string; name: string };
-type Representative = { id: string; name: string; commissionPercent?: string | null };
+type Representative = { id: string; name: string; whatsapp?: string | null; commissionPercent?: string | null };
 type Integration = {
   id: string;
   provider: string;
@@ -35,12 +35,14 @@ function integrationText(status: Integration["status"] | undefined) {
 export function ClientSettingsWorkspace({ role }: { role: string }) {
   const [segments, setSegments] = useState<Segment[]>([]);
   const [representatives, setRepresentatives] = useState<Representative[]>([]);
+  const [editingRepresentativeId, setEditingRepresentativeId] = useState<string | null>(null);
   const [inactivityDays, setInactivityDays] = useState<number | null>(null);
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const canManage = ["OWNER", "ADMIN"].includes(role);
+  const canManageRepresentatives = ["OWNER", "ADMIN", "MANAGER"].includes(role);
 
   const load = useCallback(async () => {
     setError(null);
@@ -199,7 +201,7 @@ export function ClientSettingsWorkspace({ role }: { role: string }) {
           </div>
         </div>
         <p className="panel-description">Vincule representantes aos clientes. Comissão e fechamento serão operados no Módulo 2.</p>
-        {canManage && (
+        {canManageRepresentatives && (
           <form className="action-form compact-representative-form" onSubmit={(event) => {
             event.preventDefault();
             const formElement = event.currentTarget;
@@ -226,10 +228,44 @@ export function ClientSettingsWorkspace({ role }: { role: string }) {
           {representatives.map((rep) => (
             <span className="status-chip" key={rep.id}>
               {rep.name}{rep.commissionPercent != null ? ` · ${rep.commissionPercent}%` : ""}
+              {canManageRepresentatives && <button type="button" className="text-button"
+                aria-label={`Editar representante ${rep.name}`} disabled={busy}
+                onClick={() => setEditingRepresentativeId(editingRepresentativeId === rep.id ? null : rep.id)}>
+                Editar
+              </button>}
             </span>
           ))}
           {representatives.length === 0 && <span className="empty-state">Nenhum representante cadastrado.</span>}
         </div>
+        {canManageRepresentatives && representatives.filter((rep) => rep.id === editingRepresentativeId).map((rep) => (
+          <form key={rep.id} className="action-form compact-representative-form"
+            aria-label={`Editar representante ${rep.name}`}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              void run(async () => {
+                await requestJson(`/api/representatives/${rep.id}`, {
+                  method: "PATCH",
+                  body: JSON.stringify({
+                    name: String(data.get("name") ?? "").trim(),
+                    whatsapp: String(data.get("whatsapp") ?? "").trim() || null,
+                    commissionPercent: String(data.get("commissionPercent") ?? "").trim() || null,
+                  }),
+                });
+                setEditingRepresentativeId(null);
+              }, "Representante atualizado; vendas anteriores mantêm os dados negociados.");
+            }}>
+            <label>Nome<input name="name" defaultValue={rep.name} required minLength={2} maxLength={200}/></label>
+            <label>WhatsApp<input name="whatsapp" defaultValue={rep.whatsapp ?? ""} maxLength={20}/></label>
+            <label>Comissão negociada (%)<input name="commissionPercent" type="number" min={0} max={100} step=".01"
+              defaultValue={rep.commissionPercent ?? ""}/></label>
+            <div className="form-actions">
+              <button className="primary-button" type="submit" disabled={busy}>Salvar alterações</button>
+              <button className="secondary-button" type="button" disabled={busy}
+                onClick={() => setEditingRepresentativeId(null)}>Cancelar</button>
+            </div>
+          </form>
+        ))}
       </section>
 
       <section className="erp-panel">

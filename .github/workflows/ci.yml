@@ -73,6 +73,9 @@ jobs:
       - name: Verify staged module release gates
         run: pnpm test:module-release
 
+      - name: Verify CNPJ and CEP fallback without external network
+        run: pnpm test:registration-lookup
+
       - name: Typecheck
         run: pnpm typecheck
 
