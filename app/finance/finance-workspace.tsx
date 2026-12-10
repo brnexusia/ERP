@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
 import Link from "next/link";
 import styles from "./finance.module.css";
 
@@ -105,9 +106,12 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
   async function mutate(action: () => Promise<unknown>, success: string) {
     if (busy || !canWrite) return;
     setBusy(true); setError(null); setNotice(null);
-    try { await action(); await load(selectedPeriod); setNotice(success); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao salvar."); }
-    finally { setBusy(false); }
+    try {
+      const outcome = await persistAndReload(action, () => load(selectedPeriod));
+      setNotice(outcome.refreshError ? success + " " + savedButStaleMessage : success);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Falha ao salvar.");
+    } finally { setBusy(false); }
   }
 
   async function createInstallment(event: FormEvent<HTMLFormElement>, item: Receivable) {

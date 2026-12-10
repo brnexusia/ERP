@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
 
 type Kind = "ATTENDANCE" | "AFTER_SALES" | "COMPLAINT" | "SAC";
 type RecordRow = {
@@ -94,20 +95,25 @@ export function SupportWorkspace({ canWrite }: { canWrite: boolean }) {
     const data = new FormData(form);
     try {
       if (!clientId) throw new Error("Selecione um cliente.");
-      await json(`/api/clients/${clientId}/support`, {
-        method: "POST",
-        body: JSON.stringify({
-          kind, saleId: saleId || null,
-          content: String(data.get("content") ?? "").trim(),
+      const outcome = await persistAndReload(
+        () => json(`/api/clients/${clientId}/support`, {
+          method: "POST",
+          body: JSON.stringify({
+            kind, saleId: saleId || null,
+            content: String(data.get("content") ?? "").trim(),
+          }),
         }),
-      });
+        async () => {
+          const params = new URLSearchParams({ page: "1" });
+          if (selectedKind) params.set("kind", selectedKind);
+          if (appliedQuery) params.set("search", appliedQuery);
+          setHistory(await json<History>("/api/support?" + params.toString()));
+        },
+      );
       form.reset(); setSaleId(""); setKind("ATTENDANCE");
       setShowCreate(false); setPage(1);
-      const params = new URLSearchParams({ page: "1" });
-      if (selectedKind) params.set("kind", selectedKind);
-      if (appliedQuery) params.set("search", appliedQuery);
-      setHistory(await json<History>("/api/support?" + params.toString()));
-      setNotice("Atendimento registrado no histórico do cliente.");
+      const message = "Atendimento registrado no histórico do cliente.";
+      setNotice(outcome.refreshError ? message + " " + savedButStaleMessage : message);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível registrar.");
     } finally { setBusy(false); }

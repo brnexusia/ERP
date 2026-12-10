@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
 import { FulfillmentPanel } from "@/app/sales/fulfillment-panel";
 import { SaleDeliveryPanel } from "@/app/sales/sale-delivery-panel";
 import { DiscountApprovalPanel } from "@/app/sales/discount-approval-panel";
@@ -257,9 +258,9 @@ export function SalesWorkspace({
     setError(null);
     setNotice(null);
     try {
-      const message = await action();
-      await load();
-      setNotice(message || fallback || "Operação concluída.");
+      const outcome = await persistAndReload(action, load);
+      const message = outcome.result || fallback || "Operação concluída.";
+      setNotice(outcome.refreshError ? message + " " + savedButStaleMessage : message);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha na operação.");
     } finally {
