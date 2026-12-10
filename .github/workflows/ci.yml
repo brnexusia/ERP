@@ -88,6 +88,12 @@ jobs:
       - name: Verify deterministic promotion pricing
         run: pnpm test:promotion-engine-unit
 
+      - name: Verify block 3 save/reload and async guards
+        run: pnpm test:block3-ui-guards
+
+      - name: Verify block 3 dates, precision and form diagnostics
+        run: pnpm test:block3-data-guards
+
       - name: Typecheck
         run: pnpm typecheck
 
