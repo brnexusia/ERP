@@ -79,3 +79,46 @@ test("login, intervalo do dashboard e navegação pelos módulos", async ({ page
     }
   }
 });
+
+test("seleção rápida de clientes ignora respostas antigas sem misturar perfis", async ({ page }) => {
+  await signIn(page);
+  const aId = "craceclientea0000000000001";
+  const bId = "craceclienteb0000000000001";
+  const aName = "Cliente Corrida A";
+  const bName = "Cliente Corrida B";
+  const makeClient = (id: string, name: string) => ({
+    id, name, document: "52998224725", documentType: "CPF",
+    whatsapp: "5571999990000", email: "teste@example.test",
+    segment: null, responsibleSeller: null, representative: null,
+    address: null, priceTableKey: "LOJA",
+  });
+  await page.route("**/api/clients", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ clients: [makeClient(aId, aName), makeClient(bId, bName)] }),
+  }));
+  await page.route("**/api/clients/*/crm", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ entries: [] }),
+  }));
+  await page.route("**/api/clients/*/central-profile", async (route) => {
+    const isA = route.request().url().includes(aId);
+    if (isA) await new Promise((resolve) => setTimeout(resolve, 1400));
+    const id = isA ? aId : bId;
+    const name = isA ? aName : bName;
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        profile: { client: makeClient(id, name), purchases: [], commercial: {}, financial: null },
+      }),
+    });
+  });
+  await page.goto("/clients");
+  await expect(page.getByRole("row", { name: new RegExp(aName) })).toBeVisible();
+  await page.getByRole("row", { name: new RegExp(aName) })
+    .getByRole("button", { name: /Abrir/ }).click();
+  await page.getByRole("row", { name: new RegExp(bName) })
+    .getByRole("button", { name: /Abrir/ }).click();
+  await expect(page.getByRole("heading", { name: bName, exact: true })).toBeVisible();
+  await page.waitForTimeout(1700);
+  await expect(page.getByRole("heading", { name: bName, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: aName, exact: true })).toHaveCount(0);
+});
