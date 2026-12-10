@@ -139,46 +139,64 @@ function purchaseSummary(purchase: Record<string, unknown>) {
 
 function ClientLookupButton({ type, onError }: {
   type: "cep" | "cnpj";
-  onError: (message: string) => void;
+  onError: (message: string | null) => void;
 }) {
   const [loading, setLoading] = useState(false);
-
+  const [message, setMessage] = useState("");
+  const [failed, setFailed] = useState(false);
   async function lookup(event: React.MouseEvent<HTMLButtonElement>) {
     const form = event.currentTarget.closest("form");
-    const fieldName = type === "cep" ? "postalCode" : "document";
-    const value = form?.querySelector<HTMLInputElement>(`[name="${fieldName}"]`)?.value ?? "";
-    const digits = value.replace(/\D/g, "");
-    if (digits.length !== (type === "cep" ? 8 : 14)) {
-      onError(type === "cep" ? "Informe um CEP de 8 dígitos." : "Informe um CNPJ de 14 dígitos.");
+    const field = type === "cep" ? "postalCode" : "document";
+    const currentDigits = () => (form?.querySelector<HTMLInputElement>(`[name="${field}"]`)?.value ?? "").replace(/\D/g, "");
+    const original = currentDigits();
+    setMessage(""); setFailed(false); onError(null);
+    if (original.length !== (type === "cep" ? 8 : 14)) {
+      setFailed(true);
+      setMessage(type === "cep" ? "Informe um CEP de 8 dígitos." : "Informe um CNPJ de 14 dígitos.");
       return;
     }
     setLoading(true);
     try {
-      const response = await fetch(`/api/clients/lookup?type=${type}&value=${digits}`);
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? "Consulta indisponível.");
-      function assign(name: string, next: unknown) {
-        const input = form?.querySelector<HTMLInputElement>(`[name="${name}"]`);
-        if (input && typeof next === "string" && next.trim() && !input.value.trim()) input.value = next;
+      const response = await fetch(`/api/clients/lookup?type=${type}&value=${original}`, { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Consulta indisponível. Preencha manualmente.");
+      if (!form?.isConnected || currentDigits() !== original) {
+        setMessage("O documento foi alterado durante a consulta. Consulte novamente.");
+        return;
       }
-      const address = type === "cep" ? result.address : result.business?.address;
-      if (type === "cnpj") {
-        assign("name", result.business?.name);
-        assign("email", result.business?.email);
+      const address = type === "cep" ? data.address : data.business?.address;
+      if (!address || (type === "cnpj" && !data.business?.name)) {
+        throw new Error("Consulta incompleta. Complete o cadastro manualmente.");
       }
-      for (const key of ["postalCode", "street", "number", "district", "city", "state"]) {
-        assign(key, address?.[key]);
+      const values: Record<string, unknown> = {};
+      if (type === "cnpj") { values.name = data.business.name; values.email = data.business.email; }
+      for (const key of ["postalCode", "street", "number", "district", "city", "state", "complement"]) {
+        values[key] = address[key];
       }
+      const changes = Object.entries(values).flatMap(([name, next]) => {
+        const input = form.querySelector<HTMLInputElement>(`[name="${name}"]`);
+        return input && typeof next === "string" && next.trim() && input.value.trim() !== next.trim()
+          ? [{ input, next }] : [];
+      });
+      const overwrite = changes.some(({ input }) => input.value.trim()) &&
+        window.confirm("Atualizar também os campos já preenchidos com os dados consultados?");
+      for (const { input, next } of changes) {
+        if (!input.value.trim() || overwrite) input.value = next;
+      }
+      setMessage("Consulta concluída. Confira e complete os dados antes de salvar.");
     } catch (error) {
-      onError(error instanceof Error ? error.message : "Consulta indisponível.");
-    } finally {
-      setLoading(false);
-    }
+      const notice = error instanceof Error ? error.message : "Consulta indisponível. Preencha manualmente.";
+      setFailed(true); setMessage(notice); onError(notice);
+    } finally { setLoading(false); }
   }
-
-  return <button className="secondary-button" type="button" onClick={(event) => { void lookup(event); }} disabled={loading}>
-    {loading ? "Consultando..." : type === "cep" ? "Buscar CEP" : "Buscar CNPJ"}
-  </button>;
+  return <div>
+    <button className="secondary-button" type="button"
+      onClick={(event) => { void lookup(event); }} disabled={loading}>
+      {loading ? "Consultando..." : type === "cep" ? "Buscar CEP" : "Buscar CNPJ"}
+    </button>
+    {message && <p className={failed ? "erp-alert error" : "panel-description"}
+      aria-live="polite" role="status">{message}</p>}
+  </div>;
 }
 
 export function ClientsWorkspace({ role, initialClientId }: { role: string; initialClientId?: string | null }) {

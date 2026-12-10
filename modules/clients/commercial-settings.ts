@@ -66,6 +66,39 @@ export async function createRepresentative(
   });
 }
 
+export async function updateRepresentative(
+  context: ClientAccessContext,
+  id: string,
+  input: z.infer<typeof representativeCreateSchema>,
+) {
+  requireManager(context);
+  return db.$transaction(async (tx) => {
+    const existing = await tx.representative.findFirst({
+      where: { id, organizationId: context.organizationId },
+    });
+    if (!existing) return null;
+    const updated = await tx.representative.update({
+      where: { id: existing.id },
+      data: {
+        name: input.name, whatsapp: input.whatsapp || null,
+        commissionPercent: input.commissionPercent == null ? null : new Prisma.Decimal(input.commissionPercent),
+      },
+    });
+    await tx.auditLog.create({
+      data: { organizationId: context.organizationId, userId: context.userId,
+        action: "REPRESENTATIVE_UPDATE", entityType: "Representative", entityId: id,
+        metadata: {
+          previous: { name: existing.name, whatsapp: existing.whatsapp,
+            commissionPercent: existing.commissionPercent?.toString() ?? null },
+          next: { name: updated.name, whatsapp: updated.whatsapp,
+            commissionPercent: updated.commissionPercent?.toString() ?? null },
+        },
+      },
+    });
+    return updated;
+  });
+}
+
 export async function updateClientCreditPolicy(
   context: ClientAccessContext,
   clientId: string,
