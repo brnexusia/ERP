@@ -17,6 +17,11 @@ type Sale = {
   channel: Channel;
   totalAmount: string;
   discountAmount: string;
+  promotionDiscountAmount: string;
+  promotionDetails: Array<{
+    promotionId: string; promotionName: string; productId: string;
+    kind: "PRODUCT" | "CATEGORY"; percent: string; discountAmount: string;
+  }>;
   createdAt: string;
   orderedAt: string | null;
   paidAt: string | null;
@@ -548,6 +553,31 @@ export function SalesWorkspace({
             </div>
           )}
 
+          {Number(selected.promotionDiscountAmount ?? 0) > 0 && (
+            <div className="erp-panel" aria-label="Descontos promocionais do orçamento">
+              <p className="erp-kicker">Promoções aplicadas automaticamente</p>
+              {selected.promotionDetails?.map((promo) => (
+                <div key={promo.productId} className="sales-payment-summary">
+                  <span>{promo.promotionName} · {promo.percent}% · {
+                    selected.items.find((item) => item.productId === promo.productId)?.productName ?? "Produto"
+                  }</span>
+                  <strong>− {currency(promo.discountAmount)}</strong>
+                </div>
+              ))}
+              <div className="sales-payment-summary">
+                <span>Desconto promocional total</span>
+                <strong>− {currency(selected.promotionDiscountAmount)}</strong>
+              </div>
+              {Number(selected.discountAmount) > 0 &&
+                <div className="sales-payment-summary">
+                  <span>Desconto adicional aprovado</span><strong>− {currency(selected.discountAmount)}</strong>
+                </div>}
+              <div className="sales-payment-summary">
+                <span>Valor final do pedido</span><strong>{currency(selected.totalAmount)}</strong>
+              </div>
+            </div>
+          )}
+
           <DiscountApprovalPanel
             key={selected.id}
             saleId={selected.id}
@@ -738,7 +768,8 @@ function QuoteForm({
       </div>
       <div className="sales-quote-footer">
         <button className="secondary-button" type="button" onClick={onAddRow}>+ Adicionar produto</button>
-        <div><span>Total estimado</span><strong>{currency(total)}</strong></div>
+        <div><span>Total bruto estimado</span><strong>{currency(total)}</strong>
+          <small>Promoções válidas são aplicadas automaticamente ao salvar o orçamento.</small></div>
         <button className="primary-button" type="submit" disabled={busy || clients.length === 0 || products.length === 0 || sellers.length === 0}>
           {busy ? "Aguarde..." : submitText}
         </button>
