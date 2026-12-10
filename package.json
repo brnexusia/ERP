@@ -18,6 +18,7 @@
     "test:foundation": "tsx scripts/verify-foundation.ts && tsx scripts/verify-tenant-db-guards.ts",
     "test:module-release": "tsx scripts/verify-module-release.ts",
     "test:sale-stock-unit": "tsx scripts/verify-sale-stock-unit.ts",
+    "test:commission-cancel-unit": "tsx scripts/verify-commission-cancel-unit.ts",
     "test:registration-lookup": "tsx scripts/verify-registration-lookup.ts",
     "test:release-mode": "tsx scripts/smoke-release-mode.ts",
     "test:smoke-auth": "tsx scripts/smoke-auth.ts",

@@ -79,6 +79,9 @@ jobs:
       - name: Verify stock debit and restore logic
         run: pnpm test:sale-stock-unit
 
+      - name: Verify closed commission reversals
+        run: pnpm test:commission-cancel-unit
+
       - name: Typecheck
         run: pnpm typecheck
 
