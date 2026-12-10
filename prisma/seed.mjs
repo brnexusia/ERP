@@ -31,7 +31,7 @@ async function main() {
 
   const organization = await prisma.organization.upsert({
     where: { slug: organizationSlug },
-    update: { name: organizationName, status: "ACTIVE" },
+    update: {},
     create: {
       name: organizationName,
       slug: organizationSlug,
@@ -41,11 +41,7 @@ async function main() {
 
   const user = await prisma.user.upsert({
     where: { email },
-    update: {
-      name: "Administrador",
-      passwordHash,
-      status: "ACTIVE",
-    },
+    update: {},
     create: {
       email,
       name: "Administrador",
@@ -61,7 +57,7 @@ async function main() {
         userId: user.id,
       },
     },
-    update: { role: "OWNER" },
+    update: {},
     create: {
       organizationId: organization.id,
       userId: user.id,
