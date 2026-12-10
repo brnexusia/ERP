@@ -191,3 +191,7 @@ O smoke de produtos cobre valores, acesso somente leitura, erro de limites e ten
 Implementação inspirada nas correções homologadas no ERP Rainha: consulta CNPJ/CEP com fallback e mensagens de contingência, sem sobrescrever formulários alterados; edição de representantes com trilha de auditoria e preservação das comissões registradas em vendas; cadastro de produtos com características em texto livre, marca opcional e categorias inline. Os Módulos 3/4 permanecem bloqueados na operação por padrão; os módulos 1/2 seguem liberados.
 
 CI: testes unitários offline de fornecedores CNPJ/CEP, build, regressão, Playwright de primeira utilização. Não substituir por homologação de produção ou integrações reais.
+
+## Gestão de equipe e metas via UI — 10/12/2026
+
+Conferência cruzada com ERP Rainha identificou APIs funcionais sem rotas navegáveis no Pedro. Foram disponibilizadas páginas de gestão de **Equipe & Acessos** (somente `users:manage`, módulo 1) e **Vendedores & Metas** (módulo 2), com cadastros, perfis e revogação via APIs já existentes, visualização de carteira, metas e período de faturamento; o menu respeita RBAC e mostra ambas as opções. A tela de Vendas informa quais cadastros faltam no primeiro orçamento. Nenhuma regra comercial ou dado do banco foi alterado. Módulos 3 e 4 permanecem bloqueados por padrão.

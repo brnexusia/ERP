@@ -702,7 +702,12 @@ function QuoteForm({
         </button>
       </div>
       {!hideClient && (clients.length === 0 || products.length === 0 || sellers.length === 0) &&
-        <p className="sales-form-note">Cadastre ao menos um cliente, uma vendedora e um produto antes de criar o orçamento.</p>}
+        <div className="sales-form-note">
+          Para criar o primeiro orçamento:
+          {clients.length === 0 && <> <a href="/clients">cadastre um cliente</a>;</>}
+          {sellers.length === 0 && <> peça ao administrador para cadastrar vendedoras em Equipe & Acessos;</>}
+          {products.length === 0 && <> o catálogo precisa conter pelo menos um produto. O cadastro de produtos pertence ao Módulo 3 e permanece bloqueado até liberação.</>}
+        </div>}
     </form>
   );
 }
