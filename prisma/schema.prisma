@@ -621,6 +621,9 @@ model Sale {
   quotedAt           DateTime     @default(now())
   orderedAt          DateTime?
   paidAt             DateTime?
+  canceledAt         DateTime?
+  canceledByUserId   String?
+  cancellationReason String?
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 
@@ -676,6 +679,7 @@ model SalePayment {
   chequeHolder   String?
   chequeDepositAt DateTime?
   settledAt      DateTime?
+  refundedAt     DateTime?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 

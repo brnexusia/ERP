@@ -1,4 +1,5 @@
-import { reserveClientCredit, releaseClientCredit, redeemClientVale } from "@/modules/sales/payment-ledger";
+import { reserveClientCredit, releaseClientCredit, redeemClientVale, refundClientVale } from "@/modules/sales/payment-ledger";
+import { reverseClosedCommissions } from "@/modules/sales/commission-reversal";
 import { moveSaleStock } from "@/modules/sales/stock-ledger";
 import { PaymentStatus, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -588,6 +589,81 @@ export async function updateSalePayment(
     });
 
     return { payment, sale: updatedSale };
+  });
+}
+
+/**
+ * ADMIN/OWNER authorization for paid orders is evaluated before mutating anything.
+ * The order, inventory, credit/vale movements, payment statuses, and commission
+ * reversals commit atomically. Cancellation is non-repeatable.
+ */
+export async function cancelOrder(
+  context: ClientAccessContext,
+  saleId: string,
+  reason: string,
+) {
+  assertPermission(context.role, "sales:write");
+  return runSerializable(async (tx) => {
+    const sale = await tx.sale.findFirst({
+      where: { id: saleId, organizationId: context.organizationId },
+      include: { items: true, payments: true },
+    });
+    if (!sale) throw new SaleNotFoundError();
+    if (sale.stage === "CANCELED") {
+      throw new SaleRuleError("Este pedido já foi cancelado. Nenhum estorno foi repetido.");
+    }
+    if (sale.stage === "QUOTE") {
+      throw new SaleRuleError("Esta operação cancela pedidos confirmados, não orçamentos.");
+    }
+    if (sale.stage === "PAID" && !["OWNER", "ADMIN"].includes(context.role)) {
+      throw new PermissionDeniedError("organization:manage");
+    }
+
+    await moveSaleStock(tx, context, sale.id, sale.items, "RESTORE");
+    const canceledAt = new Date();
+    for (const payment of sale.payments) {
+      if (payment.status === "PENDING") {
+        await releaseClientCredit(
+          tx, context, sale.clientId, payment.id, sale.id, payment.method, payment.amount,
+        );
+        await tx.salePayment.update({ where: { id: payment.id }, data: { status: "CANCELED" } });
+      } else if (payment.status === "PAID") {
+        if (payment.method === "VALE") {
+          await refundClientVale(tx, context, sale.clientId, payment.id, sale.id, payment.amount);
+        }
+        await tx.salePayment.update({
+          where: { id: payment.id }, data: { status: "REFUNDED", refundedAt: canceledAt },
+        });
+      }
+    }
+
+    // Previews exclude CANCELED orders by stage. Closed/paid commissions are
+    // preserved as historical records, with explicit reversal or clawback logs.
+    await reverseClosedCommissions(tx, context, sale, canceledAt);
+
+    const canceled = await tx.sale.update({
+      where: { id: sale.id },
+      data: {
+        stage: "CANCELED",
+        canceledAt, canceledByUserId: context.userId,
+        cancellationReason: reason,
+      },
+      include: saleInclude(),
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId: context.organizationId, userId: context.userId,
+        action: "SALE_ORDER_CANCEL", entityType: "Sale", entityId: sale.id,
+        metadata: {
+          beforeStage: sale.stage, reason, canceledAt: canceledAt.toISOString(),
+          restoredStock: sale.items.map((item) => ({
+            productId: item.productId, quantity: item.quantity.toFixed(3),
+          })),
+          paymentIds: sale.payments.map((payment) => payment.id),
+        },
+      },
+    });
+    return canceled;
   });
 }
 
