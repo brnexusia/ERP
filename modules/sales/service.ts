@@ -455,6 +455,19 @@ export async function addSalePayment(
       include: { payments: true },
     });
     if (!sale) throw new SaleNotFoundError();
+    if (input.idempotencyKey) {
+      const previous = await tx.salePayment.findFirst({
+        where: { organizationId: context.organizationId, saleId, idempotencyKey: input.idempotencyKey },
+      });
+      if (previous) {
+        if (previous.method !== input.method || !previous.amount.eq(input.amount)) {
+          throw new SaleRuleError("Chave de idempotência reutilizada com dados diferentes.");
+        }
+        return { payment: previous, sale: await tx.sale.findUniqueOrThrow({
+          where: { id: sale.id }, include: saleInclude(),
+        }) };
+      }
+    }
     if (sale.stage !== "ORDER") {
       throw new SaleRuleError("Pagamentos só podem ser registrados em pedidos ainda não quitados.");
     }
@@ -472,6 +485,7 @@ export async function addSalePayment(
       data: {
         organizationId: context.organizationId,
         saleId: sale.id,
+        idempotencyKey: input.idempotencyKey ?? null,
         method: input.method,
         status: input.status,
         amount,

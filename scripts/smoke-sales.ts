@@ -256,6 +256,7 @@ async function main() {
       body: {
         method: "PIX",
         status: "PAID",
+        idempotencyKey: "3d21a604-928f-47fb-9aaa-b23388fd0131",
         amount: "59.70"
       }
     });
@@ -263,6 +264,15 @@ async function main() {
     const partialResult = (await paidPaymentResponse.json()).result;
     assert.equal(partialResult.sale.stage, "ORDER");
     assert.equal(partialResult.payment.dueDate, null, "Pix à vista não deve possuir vencimento.");
+    const replay = await requestJson(`/api/sales/${saleId}/payments`, cookie, {
+      method: "POST",
+      body: { method: "PIX", status: "PAID", amount: "59.70",
+        idempotencyKey: "3d21a604-928f-47fb-9aaa-b23388fd0131" },
+    });
+    assert.equal(replay.status, 201, "Reenvio idêntico deve retornar o mesmo recebimento.");
+    assert.equal((await replay.json()).result.payment.id, partialResult.payment.id,
+      "Idempotência não pode criar um pagamento duplicado.");
+    assert.equal(await db.salePayment.count({ where: { saleId: saleId!, organizationId: organization.id } }), 2);
 
     const overpaymentResponse = await requestJson(`/api/sales/${saleId}/payments`, cookie, {
       method: "POST",

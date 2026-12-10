@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FulfillmentPanel } from "@/app/sales/fulfillment-panel";
 import { SaleDeliveryPanel } from "@/app/sales/sale-delivery-panel";
 import { DiscountApprovalPanel } from "@/app/sales/discount-approval-panel";
@@ -138,6 +138,8 @@ export function SalesWorkspace({
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("PAID");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const paymentInFlight = useRef(false);
+  const paymentIdempotencyKey = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -327,7 +329,8 @@ export function SalesWorkspace({
 
   async function addPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || selected.stage !== "ORDER") return;
+    if (!selected || selected.stage !== "ORDER" || paymentInFlight.current || busy) return;
+    paymentInFlight.current = true;
     const id = selected.id;
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -336,8 +339,11 @@ export function SalesWorkspace({
     const supportsDue = ["BOLETO", "CHEQUE", "VALE"].includes(paymentMethod);
     if (supportsDue && paymentStatus === "PENDING" && !due) {
       setError("Informe o vencimento do pagamento pendente.");
+      paymentInFlight.current = false;
       return;
     }
+    if (!paymentIdempotencyKey.current) paymentIdempotencyKey.current = crypto.randomUUID();
+    try {
     await runAction(async () => {
       const cheque = paymentMethod === "CHEQUE" ? {
         chequeNumber: String(data.get("chequeNumber") ?? "").trim() || null,
@@ -350,15 +356,18 @@ export function SalesWorkspace({
           method: paymentMethod,
           status: paymentStatus,
           amount,
+          idempotencyKey: paymentIdempotencyKey.current,
           ...(supportsDue && due ? { dueDate: new Date(due + "T12:00:00").toISOString() } : {}),
           ...cheque,
         }),
       });
+      paymentIdempotencyKey.current = null;
       form.reset();
       setPaymentMethod("PIX");
       setPaymentStatus("PAID");
       return "Pagamento registrado.";
     });
+    } finally { paymentInFlight.current = false; }
   }
 
   async function settlePayment(paymentId: string) {
