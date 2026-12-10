@@ -37,8 +37,8 @@ jobs:
       SEED_ADMIN_PASSWORD: ci-password-123
       SEED_ORG_NAME: Pedro CI
       SEED_ORG_SLUG: pedro-ci
-      ERP_ENABLE_MODULE_3: "true" # CI fully exercises unreleased implementation.
-      ERP_ENABLE_MODULE_4: "true" # Deployment defaults remain locked.
+      ERP_ENABLE_MODULE_3: "true" # All modules enabled by default; CI can explicitly disable.
+      ERP_ENABLE_MODULE_4: "true" # CI verifies explicit false in second server.
 
     steps:
       - name: Checkout

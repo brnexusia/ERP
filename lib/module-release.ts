@@ -1,14 +1,14 @@
 /**
  * Controlled product release. The first two approved phases remain available.
- * Later modules are opt-in, default DENIED in all environments.
+ * Modules 3/4 are enabled by default. Server flags can explicitly disable them.
  * Do not read a client-supplied flag to authorize these routes.
  */
 export type LaterModule = 3 | 4;
 
 export function isModuleReleased(moduleNumber: LaterModule): boolean {
   return moduleNumber === 3
-    ? process.env.ERP_ENABLE_MODULE_3 === "true"
-    : process.env.ERP_ENABLE_MODULE_4 === "true";
+    ? process.env.ERP_ENABLE_MODULE_3 !== "false"
+    : process.env.ERP_ENABLE_MODULE_4 !== "false";
 }
 
 /**
