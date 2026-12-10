@@ -1,12 +1,12 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import styles from "./finance.module.css";
 
 type Payable = {
   id: string; description: string; amount: string; dueDate: string; paidAt: string | null;
-  status: "PENDING" | "PAID"; overdue: boolean; reconciledAmount: string;
+  status: "PENDING" | "PAID" | "CANCELED"; overdue: boolean; reconciledAmount: string;
 };
 type Receivable = {
   id: string; amount: string; dueDate: string | null; settledAt: string | null;
@@ -71,6 +71,7 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
   const [targetId, setTargetId] = useState("");
   const [reconcileForm, setReconcileForm] = useState({ amount: "", note: "" });
   const [creatingInstallmentFor, setCreatingInstallmentFor] = useState<string | null>(null);
+  const installmentKeys = useRef<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
@@ -123,7 +124,10 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
     }
     const amount = String(values.get("amount") ?? "");
     // A stable key lets a retried request return the original installment.
-    const idempotencyKey = String(values.get("idempotencyKey") ?? "");
+    if (!installmentKeys.current[item.sale.id]) {
+      installmentKeys.current[item.sale.id] = crypto.randomUUID();
+    }
+    const idempotencyKey = installmentKeys.current[item.sale.id];
     await mutate(async () => {
       await request(`/api/finance/receivables/${item.sale.id}/installments`, {
         method: "POST", body: JSON.stringify({
@@ -131,6 +135,7 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
           ...(due ? { dueDate: new Date(due + "T12:00:00").toISOString() } : {}),
         }),
       });
+      delete installmentKeys.current[item.sale.id];
       setCreatingInstallmentFor(null);
     }, "Parcela criada a partir do saldo sem parcela.");
   }
@@ -237,8 +242,7 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
           <form key={r.id} className={styles.gridForm}
             onSubmit={(event) => void createInstallment(event, r)}>
             <h3>Gerar parcela — {r.sale.client.name} · saldo {currency(r.amount)}</h3>
-            <input type="hidden" name="idempotencyKey" value={r.sale.id.startsWith("c")
-              ? "66d36ed2-5aa8-4482-9210-d063dfcb5e31" : "a6a6eaa6-16cc-4a72-95de-cf0b0818dfc1"}/>
+
             <label>Forma<select name="method" defaultValue="PIX">
               <option value="PIX">Pix</option><option value="CARD">Cartão</option>
               <option value="CASH">Dinheiro</option><option value="BOLETO">Boleto</option>
@@ -265,8 +269,8 @@ export function FinanceWorkspace({ canWrite }: { canWrite: boolean }) {
         <div className="client-table-wrap"><table className="client-table"><thead><tr><th>Descrição</th><th>Valor</th><th>Vencimento</th><th>Status</th><th>Ação</th></tr></thead>
           <tbody>{payables.map((row) => <tr key={row.id}><td>{row.description}</td>
             <td>{currency(row.amount)}</td><td>{date(row.dueDate)}</td>
-            <td><span className={`status-chip ${row.overdue ? "warning" : row.status === "PAID" ? "success" : ""}`}>{row.status === "PAID" ? "Pago" : row.overdue ? "Vencido" : "Pendente"}</span></td>
-            <td>{canWrite && row.status !== "PAID" ? <button type="button" className="table-action" disabled={busy} onClick={() => void settle(row.id)}>Marcar pago</button> : "—"}</td></tr>)}</tbody>
+            <td><span className={`status-chip ${row.overdue ? "warning" : row.status === "PAID" ? "success" : ""}`}>{row.status === "PAID" ? "Pago" : row.status === "CANCELED" ? "Cancelado" : row.overdue ? "Vencido" : "Pendente"}</span></td>
+            <td>{canWrite && row.status === "PENDING" ? <button type="button" className="table-action" disabled={busy} onClick={() => void settle(row.id)}>Marcar pago</button> : "—"}</td></tr>)}</tbody>
         </table>{payables.length === 0 && <p className="empty-state">Sem contas a pagar.</p>}</div>
       </section>
 

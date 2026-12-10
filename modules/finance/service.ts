@@ -168,6 +168,9 @@ export async function settleAccountPayable(context: FinanceAccessContext, payabl
     });
     if (!payable) throw new FinanceNotFoundError("Conta a pagar não encontrada.");
     if (payable.status === "PAID") return payable;
+    if (payable.status === "CANCELED") {
+      throw new FinanceRuleError("Conta cancelada não pode ser marcada como paga.");
+    }
     if (payable.commissionClosing?.adjustments.length) {
       throw new FinanceRuleError(
         "A comissão possui correção pendente. Aguarde aprovação ou recusa antes de registrar pagamento.",
