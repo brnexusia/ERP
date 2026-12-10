@@ -1,4 +1,5 @@
 "use client";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
@@ -53,9 +54,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { ...(init?.body && typeof init.body === "string" ? { "Content-Type": "application/json" } : {}), ...(init?.headers ?? {}) },
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(
-    typeof payload.error === "string" ? payload.error : "Falha ao executar a operação.",
-  );
+  if (!response.ok) throw new Error(apiValidationMessage(payload, "Falha ao executar a operação."));
   return payload as T;
 }
 

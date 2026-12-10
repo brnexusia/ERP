@@ -1,4 +1,5 @@
 "use client";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { saoPauloDayISO } from "@/lib/dates/sao-paulo-day";
@@ -54,7 +55,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "Falha na operação financeira.");
+  if (!response.ok) throw new Error(apiValidationMessage(body, "Falha na operação financeira."));
   return body as T;
 }
 

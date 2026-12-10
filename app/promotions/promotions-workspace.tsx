@@ -1,4 +1,5 @@
 "use client";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
@@ -41,7 +42,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Error(typeof data.error === "string" ? data.error : "Operação não concluída.");
+  if (!response.ok) throw Error(apiValidationMessage(data, "Operação não concluída."));
   return data as T;
 }
 

@@ -1,4 +1,5 @@
 "use client";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { saoPauloDayISO } from "@/lib/dates/sao-paulo-day";
 
@@ -24,7 +25,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers },
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Falha ao consultar vendedores.");
+  if (!response.ok) throw new Error(apiValidationMessage(data, "Falha ao consultar vendedores."));
   return data as T;
 }
 

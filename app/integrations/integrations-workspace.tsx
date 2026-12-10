@@ -1,4 +1,5 @@
 "use client";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import styles from "./integrations.module.css";
@@ -39,7 +40,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { ...(typeof init?.body === "string" ? { "Content-Type": "application/json" } : {}), ...(init?.headers ?? {}) },
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof payload.error === "string" ? payload.error : "Falha ao registrar integração.");
+  if (!response.ok) throw new Error(apiValidationMessage(payload, "Falha ao registrar integração."));
   return payload as T;
 }
 

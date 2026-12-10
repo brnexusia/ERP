@@ -1,4 +1,5 @@
 "use client";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -30,9 +31,7 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
     },
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(
-    typeof data.error === "string" ? data.error : "Não foi possível completar a operação.",
-  );
+  if (!response.ok) throw new Error(apiValidationMessage(data, "Não foi possível completar a operação."));
   return data as T;
 }
 export function SupportWorkspace({ canWrite }: { canWrite: boolean }) {

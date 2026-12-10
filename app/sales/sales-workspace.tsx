@@ -1,4 +1,5 @@
 "use client";
+import { apiValidationMessage } from "@/lib/ui/api-validation-message";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { persistAndReload, savedButStaleMessage } from "@/lib/ui/action-outcome";
@@ -111,10 +112,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(
-      (typeof payload.error === "string" && payload.error) ||
-      "Não foi possível concluir a operação.",
-    );
+    throw new Error(apiValidationMessage(payload, "Não foi possível concluir a operação."));
   }
   return payload as T;
 }
