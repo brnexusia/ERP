@@ -3277,3 +3277,29 @@ a {
     background: #fff;
   }
 }
+
+
+/* Administrative workspaces: same components used by Rainha, in Pedro colors. */
+.inventory-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.inventory-page .erp-page-header { flex-wrap: wrap; }
+.inventory-form { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 15px; margin-top: 16px; align-items: end; }
+.inventory-form label, .inventory-toolbar label { display: grid; gap: 7px; color: var(--erp-muted); font-weight: 650; font-size: 12px; }
+.inventory-form input, .inventory-form select, .inventory-form textarea,
+.inventory-toolbar input, .inventory-toolbar select { width: 100%; min-width: 0; padding: 10px 11px; border-radius: 7px; border: 1px solid var(--erp-line-strong); color: var(--erp-text); background: var(--erp-surface); }
+.inventory-form .inventory-wide { grid-column: 1 / -1; }
+.inventory-form button[type="submit"] { justify-self: start; }
+.inventory-toolbar { display:flex; flex-wrap:wrap; align-items:end; gap:16px; margin: 12px 0 20px; }
+.inventory-toolbar > label:first-child { flex: 2 1 230px; }
+.inventory-toolbar > label:nth-child(2) { flex: 1 1 170px; }
+.inventory-toolbar .inventory-checkbox { display:flex; flex:0 1 auto; flex-direction:row; align-items:center; gap:8px; padding-bottom:10px; }
+.inventory-checkbox input { width:16px; height:16px; }
+.inventory-table-wrap { width:100%; overflow-x:auto; }
+.inventory-table { width:100%; border-collapse:collapse; font-size:12px; text-align:left; }
+.inventory-table th { color:var(--erp-muted); background:var(--erp-surface-soft); text-transform:uppercase; letter-spacing:.04em; font-size:10px; }
+.inventory-table td,.inventory-table th { padding:13px 10px; border-bottom:1px solid var(--erp-line); vertical-align:middle; }
+.inventory-table td:first-child strong { display:block; }
+.inventory-table td:first-child small { display:block; color:var(--erp-muted); margin-top:5px; }
+.inventory-low { color:var(--erp-danger); font-weight:700; }
+@media(max-width:780px) { .inventory-form { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:480px) { .inventory-form { grid-template-columns:1fr; } .inventory-page .erp-page-header .inventory-actions { width:100%; } }
+.inventory-table .inventory-actions select { min-width:130px; max-width:165px; background:var(--erp-surface); border:1px solid var(--erp-line-strong); padding:9px; border-radius:7px; color:var(--erp-text); }

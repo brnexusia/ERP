@@ -7,7 +7,7 @@ import { isModuleReleased } from "@/lib/module-release";
 
 type ModuleShellProps = {
   children: ReactNode;
-  active: "dashboard" | "clients" | "settings" | "commissions" | "sales" | "receivables" | "support" | "reports" | "products" | "integrations" | "finance" | "promotions" | "alerts";
+  active: "users" | "sellers" | "dashboard" | "clients" | "settings" | "commissions" | "sales" | "receivables" | "support" | "reports" | "products" | "integrations" | "finance" | "promotions" | "alerts";
   organizationName: string;
   userName: string;
   role: MembershipRole;
@@ -93,6 +93,11 @@ export function ModuleShell({
 
           <p className="erp-nav-section">Operação</p>
           <Link className={active === "sales" ? "active" : ""} href="/sales"><NavIcon kind="sales" /><span>Vendas & Pedidos</span><b>02</b></Link>
+          {hasPermission(role, "sales:read") && hasPermission(role, "clients:read") && (
+            <Link className={active === "sellers" ? "active" : ""} href="/sellers">
+              <NavIcon kind="clients" /><span>Vendedores & Metas</span><b>02</b>
+            </Link>
+          )}
           {hasPermission(role, "inventory:read") && (isModuleReleased(3) ? (
             <Link className={active === "products" ? "active" : ""} href="/products"><NavIcon kind="inventory" /><span>Produtos & Estoque</span><b>03</b></Link>
           ) : (
@@ -119,6 +124,11 @@ export function ModuleShell({
           <Link className={active === "support" ? "active" : ""} href="/support"><NavIcon kind="support" /><span>Atendimento & SAC</span><b>02</b></Link>
 
           <p className="erp-nav-section">Administração</p>
+          {hasPermission(role, "users:manage") && (
+            <Link className={active === "users" ? "active" : ""} href="/users">
+              <NavIcon kind="clients" /><span>Equipe & Acessos</span><b>01</b>
+            </Link>
+          )}
           {hasPermission(role, "finance:read") && (isModuleReleased(4) ? (
             <Link className={active === "finance" ? "active" : ""} href="/finance"><NavIcon kind="finance" /><span>Financeiro</span><b>04</b></Link>
           ) : (
