@@ -176,7 +176,7 @@ async function main() {
     assert.equal(createClient.status, 201, "Criar cliente para o orçamento promocional.");
     customerId = (await createClient.json()).client.id;
     async function newQuote() {
-      const response = await json("/api/sales", cookie, "POST", {
+      const response = await json("/api/sales", cookie!, "POST", {
         clientId: customerId, sellerMembershipId: membership.id, channel: "WHATSAPP",
         items: [{ productId, quantity: "2" }],
       });
